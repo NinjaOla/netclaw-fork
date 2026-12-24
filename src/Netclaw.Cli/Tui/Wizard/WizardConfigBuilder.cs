@@ -102,9 +102,7 @@ public sealed class WizardConfigBuilder
     /// </summary>
     internal Dictionary<string, object> BuildConfigDictionary()
     {
-        var config = _existingConfig.Count == 0
-            ? new Dictionary<string, object>()
-            : new Dictionary<string, object>(_existingConfig, StringComparer.Ordinal);
+        var config = new Dictionary<string, object>(_existingConfig, StringComparer.OrdinalIgnoreCase);
 
         config["configVersion"] = 1;
 
@@ -473,10 +471,7 @@ public sealed class WizardSecretsBuilder
             _paths.SecretsPath,
             (latestRoot, fileExisted) =>
             {
-                var latest = JsonSerializer.Deserialize<Dictionary<string, object>>(
-                                 latestRoot.ToJsonString(JsonDefaults.ConfigFile),
-                                 JsonDefaults.ConfigRead)
-                             ?? [];
+                var latest = ConfigFileHelper.ParseObject(latestRoot.ToJsonString());
 
                 var contributionChanged = false;
                 foreach (var contribution in _sectionContributions)
@@ -485,8 +480,7 @@ public sealed class WizardSecretsBuilder
                 if (!hasDirectSecrets && !contributionChanged)
                     return (null, false);
 
-                var mergedRoot = JsonSerializer.SerializeToNode(latest, JsonDefaults.ConfigFile)?.AsObject()
-                                 ?? [];
+                var mergedRoot = JsonNode.Parse(JsonSerializer.Serialize(latest, JsonDefaults.ConfigFile), JsonDefaults.ConfigNode)!.AsObject();
 
                 foreach (var (key, value) in _secrets)
                 {

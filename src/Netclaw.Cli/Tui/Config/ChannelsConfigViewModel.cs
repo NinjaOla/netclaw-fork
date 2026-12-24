@@ -2287,7 +2287,7 @@ internal sealed class ChannelsConfigPersistenceMapper
         fields.Add(new SectionFieldAction("Slack.Enabled", SectionFieldActionKind.Set, true));
         // Socket Mode is the default and the only transport. An explicit false stops the channel, so
         // a save removes it. An existing true stays as it is.
-        if (ConfigFileHelper.TryGetPathValue(config, ConfigFileHelper.ResolveExistingKeyPath(config, "Slack.SocketMode"), out var socketMode)
+        if (ConfigFileHelper.TryGetPathValue(config, "Slack.SocketMode", out var socketMode)
             && socketMode is not true)
         {
             fields.Add(new SectionFieldAction("Slack.SocketMode", SectionFieldActionKind.Delete));
