@@ -146,20 +146,18 @@ public sealed class WizardConfigBuilder
                 ValueOverride<ModelModality>.Unset);
         }
 
-        // Slack section
+        // Slack, Discord, and Mattermost sections. DefaultChannelId is one more allowed channel at
+        // runtime. A copy of an allowed ID adds nothing, and it keeps access open after an operator
+        // removes that ID from AllowedChannelIds. So no channel section here writes it.
         if (Slack is { Enabled: true })
         {
             var slackSection = new Dictionary<string, object>
             {
-                ["Enabled"] = true,
-                ["SocketMode"] = true
+                ["Enabled"] = true
             };
 
             if (Slack.AllowedChannelIds is { Count: > 0 })
-            {
                 slackSection["AllowedChannelIds"] = Slack.AllowedChannelIds.ToArray();
-                slackSection["DefaultChannelId"] = Slack.AllowedChannelIds[0];
-            }
 
             if (Slack.AllowDirectMessages)
                 slackSection["AllowDirectMessages"] = true;
@@ -181,16 +179,8 @@ public sealed class WizardConfigBuilder
                 ["Enabled"] = true
             };
 
-            if (!string.IsNullOrWhiteSpace(Discord.DefaultChannelId))
-                discordSection["DefaultChannelId"] = Discord.DefaultChannelId;
-
             if (Discord.AllowedChannelIds is { Count: > 0 })
-            {
                 discordSection["AllowedChannelIds"] = Discord.AllowedChannelIds.ToArray();
-
-                if (!discordSection.ContainsKey("DefaultChannelId"))
-                    discordSection["DefaultChannelId"] = Discord.AllowedChannelIds[0];
-            }
 
             if (Discord.AllowDirectMessages)
                 discordSection["AllowDirectMessages"] = true;
@@ -218,16 +208,8 @@ public sealed class WizardConfigBuilder
             if (!string.IsNullOrWhiteSpace(Mattermost.CallbackUrl))
                 mattermostSection["CallbackUrl"] = Mattermost.CallbackUrl;
 
-            if (!string.IsNullOrWhiteSpace(Mattermost.DefaultChannelId))
-                mattermostSection["DefaultChannelId"] = Mattermost.DefaultChannelId;
-
             if (Mattermost.AllowedChannelIds is { Count: > 0 })
-            {
                 mattermostSection["AllowedChannelIds"] = Mattermost.AllowedChannelIds.ToArray();
-
-                if (!mattermostSection.ContainsKey("DefaultChannelId"))
-                    mattermostSection["DefaultChannelId"] = Mattermost.AllowedChannelIds[0];
-            }
 
             if (Mattermost.AllowDirectMessages)
                 mattermostSection["AllowDirectMessages"] = true;
@@ -350,15 +332,7 @@ public sealed class WizardConfigBuilder
             var (profileName, entry) = BrowserAutomationMcpProfiles.Create(BrowserAutomation.Backend);
             config["McpServers"] = new Dictionary<string, object>
             {
-                [profileName] = new Dictionary<string, object?>
-                {
-                    ["Transport"] = entry.Transport,
-                    ["Command"] = entry.Command,
-                    ["Arguments"] = entry.Arguments,
-                    ["EnvironmentVariables"] = entry.EnvironmentVariables,
-                    ["Enabled"] = entry.Enabled,
-                    ["GrantCategory"] = entry.GrantCategory
-                }
+                [profileName] = McpCommand.SerializeEntry(entry)
             };
         }
 
@@ -567,7 +541,6 @@ public sealed class SlackConfigSection
 public sealed class DiscordConfigSection
 {
     public bool Enabled { get; init; }
-    public string? DefaultChannelId { get; init; }
     public List<string>? AllowedChannelIds { get; init; }
     public bool AllowDirectMessages { get; init; }
     public List<string>? AllowedUserIds { get; init; }
@@ -579,7 +552,6 @@ public sealed class MattermostConfigSection
     public bool Enabled { get; init; }
     public string? ServerUrl { get; init; }
     public string? CallbackUrl { get; init; }
-    public string? DefaultChannelId { get; init; }
     public List<string>? AllowedChannelIds { get; init; }
     public bool AllowDirectMessages { get; init; }
     public List<string>? AllowedUserIds { get; init; }

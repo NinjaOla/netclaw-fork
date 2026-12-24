@@ -40,10 +40,11 @@ internal static class JsonDefaults
     };
 
     /// <summary>
-    /// Pretty-printed terminal output with nulls omitted. Used by surfaces
+    /// Pretty-printed output with nulls omitted. Used by surfaces
     /// (e.g. <c>netclaw approvals list --json</c>) that round-trip nullable
     /// fields to a file format that also omits nulls, so the CLI output and
-    /// the on-disk file have a matching shape.
+    /// the on-disk file have a matching shape. Also used for typed entries in
+    /// netclaw.json, where an unset field must not add a line.
     /// </summary>
     internal static readonly JsonSerializerOptions IndentedOmitNull = new()
     {
