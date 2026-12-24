@@ -17,6 +17,8 @@
         <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
         <!-- OpenAI Responses API (ResponsesClient) is still marked experimental -->
         <NoWarn>$(NoWarn);OPENAI001</NoWarn>
+        <!-- slopwatch-ignore: SW005 The speech interfaces of Microsoft.Extensions.AI are marked experimental. WebUi/VoiceEndpoints.cs is their only user, so an API change breaks the build in one file. -->
+        <NoWarn>$(NoWarn);MEAI001</NoWarn>
 
         <!-- Generate XML documentation file for public API (feeds OpenAPI metadata).
              Doc-comment completeness/cref warnings are not enforced here: CS1591 (missing
@@ -39,7 +41,10 @@
         <PackageReference Include="Akka.Hosting"/>
         <PackageReference Include="Akka.Persistence.Hosting"/>
         <PackageReference Include="Akka.Persistence.Sql.Hosting"/>
+        <PackageReference Include="Markdig"/>
+        <PackageReference Include="Microsoft.AspNetCore.SignalR.Client"/>
         <PackageReference Include="Microsoft.Extensions.AI"/>
+        <PackageReference Include="Microsoft.Extensions.AI.OpenAI"/>
         <PackageReference Include="Microsoft.AspNetCore.OpenApi"/>
         <PackageReference Include="Microsoft.Data.Sqlite"/>
         <PackageReference Include="ModelContextProtocol.Core"/>
@@ -57,6 +62,7 @@
         <EmbeddedResource Include="migrations\sqlite\**\*.sql"/>
         <EmbeddedResource Include="..\..\feeds\skills\.system\files\**\*"
                           LogicalName="Netclaw.SystemSkills/%(RecursiveDir)%(Filename)%(Extension)" />
+        <EmbeddedResource Include="WebUi\Assets\*" LogicalName="Netclaw.WebUi/%(Filename)%(Extension)" />
         <EmbeddedResource Include="Resources\SystemSkillExecutablePaths.json"
                           LogicalName="Netclaw.SystemSkillExecutablePaths" />
     </ItemGroup>
@@ -73,5 +79,14 @@
         <ProjectReference Include="..\Netclaw.Search\Netclaw.Search.csproj"/>
         <ProjectReference Include="..\Netclaw.Tools.Abstractions\Netclaw.Tools.Abstractions.csproj"/>
     </ItemGroup>
+
+    <!-- The release is one file without a wwwroot folder, so the Blazor script is embedded too. -->
+    <Target Name="EmbedBlazorScript" DependsOnTargets="ResolveStaticWebAssetsInputs" BeforeTargets="AssignTargetPaths">
+        <ItemGroup>
+            <_BlazorScript Include="@(StaticWebAsset)" Condition="'%(Filename)%(Extension)' == 'blazor.web.js'" />
+            <EmbeddedResource Include="@(_BlazorScript->'%(FullPath)')" LogicalName="Netclaw.WebUi/blazor.web.js" />
+        </ItemGroup>
+        <Error Condition="'@(_BlazorScript)' == ''" Text="blazor.web.js was not found, so the web chat cannot be embedded." />
+    </Target>
 
 </Project>

@@ -1,0 +1,47 @@
+@switch (Item.Kind)
+{
+    case ChatItemKind.User:
+        <article class="user @(Item.Pending ? "pending" : null)">@Item.Text</article>
+        @if (Item.Note is not null)
+        {
+            <p class="error-note" role="alert">@Item.Note</p>
+        }
+        break;
+    case ChatItemKind.Assistant:
+        <article class="assistant">@((MarkupString)Item.Html)</article>
+        break;
+    case ChatItemKind.Thinking:
+        <details class="aside"><summary>@(Item.Pending ? "Thinking" : "Thought process")</summary><div class="plain">@Item.Text</div></details>
+        break;
+    case ChatItemKind.Tool:
+        <details class="aside tool @(Item.Failed ? "failed" : null)">
+            <summary><span class="dot @(Item.Pending ? "running" : null)"></span>@Item.Label</summary>
+            @if (Item.Detail is not null)
+            {
+                <pre>@Item.Detail</pre>
+            }
+            @if (Item.Text.Length > 0)
+            {
+                <pre>@Shorten(Item.Text)</pre>
+            }
+        </details>
+        break;
+    case ChatItemKind.File:
+        <p class="notice">File: <strong>@Item.Label</strong> <code>@Item.Detail</code></p>
+        break;
+    case ChatItemKind.Notice:
+        <p class="notice">@Item.Text</p>
+        break;
+    case ChatItemKind.Error:
+        <p class="error-note" role="alert">@Item.Text</p>
+        break;
+}
+
+@code {
+    private const int MaxToolText = 4_000;
+
+    [Parameter, EditorRequired] public ChatItem Item { get; set; } = null!;
+
+    private static string Shorten(string text)
+        => text.Length <= MaxToolText ? text : $"{text[..MaxToolText]}\n[{text.Length - MaxToolText} more characters]";
+}

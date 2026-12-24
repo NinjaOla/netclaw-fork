@@ -1,0 +1,113 @@
+<div class="layout @(_sidebarOpen ? "sidebar-open" : null)">
+    <aside class="sidebar" aria-label="Chats">
+        <div class="brand"><img src="/webui/icon.svg" alt="" width="24" height="24" /> Netclaw</div>
+        @if (Instances.Names.Count > 1)
+        {
+            <label class="instance">Daemon
+                <select value="@_instance" @onchange="ChangeInstanceAsync">
+                    @foreach (var name in Instances.Names)
+                    {
+                        <option value="@name">@name</option>
+                    }
+                </select>
+            </label>
+        }
+        <button class="new-chat" @onclick="NewChatAsync">+ New chat</button>
+        <nav>
+            @if (_listError is not null)
+            {
+                <p class="muted">@_listError</p>
+            }
+            @foreach (var session in _sessions)
+            {
+                <button @key="session.SessionId" class="session @(session.SessionId == _sessionId ? "active" : null)"
+                        title="@session.LastActivity.ToString("u")" @onclick="() => OpenSessionAsync(session.SessionId)">@session.Title</button>
+            }
+        </nav>
+        @if (_remoteSignIn)
+        {
+            <form method="post" action="/sign-out"><button class="quiet" type="submit">Sign out</button></form>
+        }
+    </aside>
+    @if (_sidebarOpen)
+    {
+        <button class="scrim" aria-label="Close the chat list" @onclick="() => _sidebarOpen = false"></button>
+    }
+    <main>
+        <header>
+            <button class="menu" aria-label="Show the chat list" @onclick="() => _sidebarOpen = !_sidebarOpen">&#9776;</button>
+            <h1>@(_state.Title ?? "New chat")</h1>
+            <span class="status" role="status">@StatusText</span>
+        </header>
+        <div class="transcript" @ref="_transcript">
+            <div class="column">
+                @if (_state.Items.Count == 0 && _fatal is null)
+                {
+                    <div class="empty"><h2>What can I do for you?</h2></div>
+                }
+                @foreach (var item in _state.Items)
+                {
+                    <ChatRow @key="item.Id" Item="item" />
+                }
+                @foreach (var prompt in _state.Prompts)
+                {
+                    <section class="approval" @key="prompt.CallId" aria-label="Approval request">
+                        <h3>Approval required: @prompt.ToolName</h3>
+                        <pre>@prompt.DisplayText</pre>
+                        @if (prompt.WorkingDirectory is not null)
+                        {
+                            <p class="muted">Folder: @prompt.WorkingDirectory</p>
+                        }
+                        @if (!string.IsNullOrEmpty(prompt.Notes))
+                        {
+                            <p class="notes">@prompt.Notes</p>
+                        }
+                        <div class="options">
+                            @foreach (var option in prompt.Options)
+                            {
+                                <button disabled="@(_answering == prompt.CallId)" @onclick="() => AnswerAsync(prompt, option.Key.Value)">@option.Label</button>
+                            }
+                        </div>
+                    </section>
+                }
+                @if (_state.Busy && _state.Prompts.Count == 0)
+                {
+                    <div class="working" aria-label="Netclaw works"><i></i><i></i><i></i></div>
+                }
+            </div>
+        </div>
+        <div class="column">
+            @if (_fatal is not null)
+            {
+                <div class="banner" role="alert">@_fatal
+                    @if (_signedOut)
+                    {
+                        <a href="/sign-in">Sign in</a>
+                    }
+                    else
+                    {
+                        <button @onclick="ReconnectAsync">Connect again</button>
+                    }
+                </div>
+            }
+            @if (_voiceError is not null)
+            {
+                <div class="banner" role="alert">@_voiceError <button @onclick="() => _voiceError = null">Dismiss</button></div>
+            }
+            <div class="composer" @ref="_composer">
+                <textarea rows="1" maxlength="@MaxMessageCharacters" aria-label="Message" placeholder="Message Netclaw"></textarea>
+                @if (VoiceAvailable)
+                {
+                    <button type="button" class="voice @(_voiceOn ? "on" : null)" aria-pressed="@(_voiceOn ? "true" : "false")" data-action="voice"
+                            title="@(_voiceOn ? "Stop voice mode" : "Start voice mode")" aria-label="Voice mode">
+                        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1a7 7 0 0 0 6-6.9Z" /></svg>
+                    </button>
+                }
+                <button type="button" class="send" data-action="send" aria-label="Send">
+                    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 4 5 11l1.4 1.4L11 7.8V20h2V7.8l4.6 4.6L19 11Z" /></svg>
+                </button>
+            </div>
+            <p class="hint" data-voice-status>@HintText</p>
+        </div>
+    </main>
+</div>

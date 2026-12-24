@@ -17,6 +17,7 @@ public static class SessionHubServiceCollectionExtensions
     public static IServiceCollection AddSessionHubSignalR(this IServiceCollection services)
     {
         services.AddSignalR(options => options.MaximumReceiveMessageSize = SessionHubLimits.MaxReceiveMessageBytes);
+        services.AddSingleton<SessionClientDirectory>();
         return services;
     }
 }

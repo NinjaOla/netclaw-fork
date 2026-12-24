@@ -34,6 +34,7 @@ using Netclaw.Configuration;
 using Netclaw.Tools;
 using Netclaw.Daemon.Gateway;
 using Netclaw.Daemon.Security;
+using Netclaw.Daemon.WebUi;
 using Netclaw.Tests.Utilities;
 using Xunit;
 using static Netclaw.Actors.Sessions.SessionProtocol;
@@ -66,6 +67,7 @@ public sealed class SignalRAdmissionTests(ITestOutputHelper output) : TestKit(ou
         services.AddSingleton<IHubContext<SessionHub, ISessionHubClient>>(_ =>
             (_app ?? throw new InvalidOperationException("The test server is not initialized."))
             .Services.GetRequiredService<IHubContext<SessionHub, ISessionHubClient>>());
+        services.AddSingleton<SessionClientDirectory>();
     }
 
     protected override void ConfigureAkka(AkkaConfigurationBuilder builder, IServiceProvider provider)
@@ -371,6 +373,95 @@ public sealed class SignalRAdmissionTests(ITestOutputHelper output) : TestKit(ou
             await Record.ExceptionAsync(() => send.WaitAsync(TimeSpan.FromSeconds(30), ct));
             Assert.NotNull(await closed.Task.WaitAsync(TimeSpan.FromSeconds(30), ct));
         }
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task Web_chat_connection_confirms_admission_and_receives_the_reply(bool remote, bool rejectWrite, bool closeFirst)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var hubClient = await ConnectAsync();
+        var observer = new ChatObserver();
+        await using var connection = CreateChatConnection(remote, observer);
+        var sessionId = await connection.OpenAsync(null, ct);
+        var journal = Persistence.Instance.Apply(Sys).JournalFor("test-journal");
+        var writes = CreateTestProbe();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await journal.Ask<Done>(new WriteGate(writes, release.Task, rejectWrite), TimeSpan.FromSeconds(10), ct);
+        _model.Release.TrySetResult();
+
+        var send = connection.SendAsync("from the page", ct);
+        var admitted = await writes.FishForMessageAsync<InputAdmitted>(_ => true, TimeSpan.FromSeconds(10), cancellationToken: ct);
+        Assert.Equal(PrincipalClassification.Operator, admitted.TurnContext.RequesterPrincipal);
+        Assert.False(send.IsCompleted);
+        release.TrySetResult();
+        var result = await send.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        if (rejectWrite)
+        {
+            Assert.NotEqual(ChatSendStatus.Admitted, result.Status);
+            return;
+        }
+
+        Assert.Equal(ChatSendStatus.Admitted, result.Status);
+        await observer.TurnCompleted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.All(observer.Outputs, output => Assert.Equal(sessionId, output.SessionId));
+        Assert.Contains(observer.Outputs, output => output is { Type: SessionOutputTypes.Text, Text: "done" });
+
+        // A second page resumes the same session with its history, also when the first page is still open.
+        if (closeFirst)
+            await connection.DisposeAsync();
+        var resumed = new ChatObserver();
+        await using var second = CreateChatConnection(remote, resumed);
+        Assert.Equal(sessionId, await second.OpenAsync(sessionId, ct));
+        var joined = await resumed.Joined.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.Equal(["from the page", "done"], joined.RecentMessages!.Select(message => message.Content));
+    }
+
+    private IChatConnection CreateChatConnection(bool remote, ChatObserver observer)
+    {
+        if (remote)
+        {
+            return new RemoteChatConnection(new Uri("http://localhost/"), deviceToken: null, observer, options =>
+            {
+                options.Transports = HttpTransportType.LongPolling;
+                options.HttpMessageHandlerFactory = _ => _app!.GetTestServer().CreateHandler();
+            });
+        }
+
+        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+        [
+            new System.Security.Claims.Claim(NetclawClaimTypes.PrincipalClassification, nameof(PrincipalClassification.Operator)),
+            new System.Security.Claims.Claim(NetclawClaimTypes.TransportAuthenticity, nameof(TransportAuthenticity.LocalProcess)),
+            new System.Security.Claims.Claim(NetclawClaimTypes.DeviceId, "local")
+        ], "test"));
+        // The session actor resolves its output target from the actor host, so the page registers there.
+        return new LocalChatConnection(
+            _app!.Services.GetRequiredService<SessionRegistry>(),
+            Host.Services.GetRequiredService<SessionClientDirectory>(), principal, observer);
+    }
+
+    private sealed class ChatObserver : IChatConnectionObserver
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<SessionOutputDto> Outputs { get; } = new();
+        public TaskCompletionSource<SessionOutputDto> Joined { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource TurnCompleted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task OnOutputAsync(SessionOutputDto output)
+        {
+            Outputs.Enqueue(output);
+            if (output.Type == SessionOutputTypes.SessionJoined)
+                Joined.TrySetResult(output);
+            if (output.Type == SessionOutputTypes.TurnCompleted)
+                TurnCompleted.TrySetResult();
+            return Task.CompletedTask;
+        }
+
+        public Task OnDroppedAsync(string reason) => Task.CompletedTask;
     }
 
     private async Task<HubConnection> ConnectAsync()

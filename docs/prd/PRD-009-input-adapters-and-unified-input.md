@@ -24,7 +24,7 @@ Adapters fall into two categories based on where they run:
 
 - **Daemon-side adapters** (Slack, timer) — run in-process within the daemon,
   use `SessionPipeline` directly. These have no connected client to delegate to.
-- **Client-side adapters** (TUI, CLI, future web UI) — run in a separate process,
+- **Client-side adapters** (TUI, CLI) — run in a separate process,
   connect to the daemon over SignalR. These are thin presentation layers.
 
 All inputs ultimately produce a `SendUserMessage` command routed to the session
@@ -41,7 +41,7 @@ child session actor.
 | CLI commands          | `netclaw <cmd>` → SignalR/HTTP to daemon    | 1     | n/a (request/response) |
 | Ambient channel alert | Slack Socket Mode (require_mention: false)  | 2     | `{channelId}/{threadTs}` |
 | Webhook (GitHub, CI)  | HTTP via Tailscale Serve / Cloudflare Tunnel| 2     | `webhook/{source}/{eventId}` |
-| Web UI (future)       | WebSocket / HTTP                            | 5     | `web/{sessionId}` |
+| Web chat              | Blazor Server circuit (daemon in-process)   | 1     | `signalr/{sessionId}` |
 
 ### MVP Input Adapters
 
@@ -87,10 +87,12 @@ child session actor.
 - Webhook definitions specify: source, expected payload, routing rules
 - Each webhook hit creates a new session with source-specific instructions
 
-**Web UI Adapter** (Phase 5):
-- Connects via SignalR hub (`/hub/session`) — same transport as the TUI client
-- Provides interactive session control and real-time updates
-- Same `SessionOutput`/`ChannelInput` protocol as the TUI adapter
+**Web Chat Adapter** (in scope, off by default):
+- The page is a Blazor Server page in the daemon process
+- Uses the same session registry and session protocol as the TUI adapter
+- Reaches another daemon through its SignalR hub (`/hub/session`)
+- Optional voice mode converts speech to text and replies to speech
+- The ops console (PRD-003) stays deferred
 
 ## Adapter Contract
 
@@ -131,7 +133,7 @@ project AGENTS.md files).
 
 - Ambient channel monitoring implementation
 - Webhook ingress implementation
-- Web UI adapter implementation
+- Ops console implementation
 - Channel-level instruction configuration
 - Dynamic adapter registration/hot-plug
 - Multi-platform adapters (Discord, Telegram, etc.)

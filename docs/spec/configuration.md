@@ -749,6 +749,49 @@ operational webhook alerts so an alert and the telemetry from the same instance
 can be correlated. Set `OTEL_SERVICE_NAME` to tell multiple netclaw instances
 apart.
 
+### Web Chat
+
+The web chat page. The daemon serves it at `/`. The page holds Operator
+authority, so it is off by default. A change needs a daemon restart. See
+[the web chat runbook](../runbooks/web-chat-and-voice.md) for complete examples.
+
+```json
+{
+  "WebUi": {
+    "Enabled": true,
+    "PublicOrigin": "https://chat.example.com",
+    "Instances": {
+      "lab": { "Url": "https://lab.example.com" }
+    }
+  }
+}
+```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `Enabled` | bool | `false` | Serves the page. Valid only with exposure mode `local` or `reverse-proxy`. |
+| `PublicOrigin` | string? | `null` | The HTTPS origin of the page, without a path. Required in `reverse-proxy` mode. |
+| `Instances.<name>.Url` | string | none | Origin of another daemon. HTTPS is required for an address that is not loopback. |
+| `Instances.<name>.DeviceToken` | string? | `null` | Device token for that daemon. Required for an address that is not loopback. Store it in `secrets.json`. |
+
+The name `home` is reserved for the daemon that serves the page.
+
+### Voice
+
+Speech input and output of the web chat. The two directions are independent.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `SpeechToText.Provider` | string | `none` | `none`, `browser`, or `openai-compatible`. |
+| `SpeechToText.Endpoint` | string? | `null` | Base URL with the version path. Required for `openai-compatible`. |
+| `SpeechToText.ModelId` | string? | `null` | Model. Required for `openai-compatible`. |
+| `SpeechToText.ApiKey` | string? | `null` | Store it in `secrets.json`. |
+| `SpeechToText.Language` | string? | `null` | BCP 47 language, for example `en`. |
+| `TextToSpeech.*` | | | The same fields as `SpeechToText`. |
+| `TextToSpeech.VoiceId` | string? | `null` | Voice name of the provider. |
+
+The `browser` speech-to-text provider can send audio to the browser vendor.
+
 ## Secrets
 
 API keys and tokens should be stored in `secrets.json` using the same key

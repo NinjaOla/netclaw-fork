@@ -925,6 +925,160 @@
       },
       "additionalProperties": false
     },
+    "WebUi": {
+      "type": "object",
+      "description": "Browser chat page. It holds Operator authority and is off by default.",
+      "properties": {
+        "Enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Serve the web chat at /. Valid in the local and reverse-proxy exposure modes."
+        },
+        "PublicOrigin": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "HTTPS origin of the page. Required in reverse-proxy mode."
+        },
+        "Instances": {
+          "type": "object",
+          "description": "Other daemons that the page can use, keyed by display name.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "Url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Base URL of the daemon. HTTPS is required for a host that is not loopback."
+              },
+              "DeviceToken": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Device token from a pairing exchange. Stored in secrets.json."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Voice": {
+      "type": "object",
+      "description": "Speech input and output of the web chat.",
+      "properties": {
+        "SpeechToText": {
+          "type": "object",
+          "description": "Speech recognition.",
+          "properties": {
+            "Provider": {
+              "type": "string",
+              "enum": [
+                "none",
+                "browser",
+                "openai-compatible"
+              ],
+              "default": "none",
+              "description": "Speech provider. 'browser' uses the Web Speech API; some browsers send audio to their vendor."
+            },
+            "Endpoint": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Base URL of an OpenAI-compatible audio API, for example http://127.0.0.1:8000/v1. Required for openai-compatible."
+            },
+            "ModelId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Speech model name. Required for openai-compatible."
+            },
+            "ApiKey": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "API key of the speech server. Stored in secrets.json."
+            },
+            "Language": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "BCP 47 language, for example en."
+            },
+            "VoiceId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Voice name. Text-to-speech only."
+            }
+          },
+          "additionalProperties": false
+        },
+        "TextToSpeech": {
+          "type": "object",
+          "description": "Reply speech.",
+          "properties": {
+            "Provider": {
+              "type": "string",
+              "enum": [
+                "none",
+                "browser",
+                "openai-compatible"
+              ],
+              "default": "none",
+              "description": "Speech provider. 'browser' uses the Web Speech API; some browsers send audio to their vendor."
+            },
+            "Endpoint": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Base URL of an OpenAI-compatible audio API, for example http://127.0.0.1:8000/v1. Required for openai-compatible."
+            },
+            "ModelId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Speech model name. Required for openai-compatible."
+            },
+            "ApiKey": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "API key of the speech server. Stored in secrets.json."
+            },
+            "Language": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "BCP 47 language, for example en."
+            },
+            "VoiceId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Voice name. Text-to-speech only."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "Workspaces": {
       "type": "object",
       "description": "Project workspace configuration.",
