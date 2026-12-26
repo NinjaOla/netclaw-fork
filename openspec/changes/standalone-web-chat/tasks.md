@@ -39,8 +39,8 @@
 
 ## 6. Release
 
-- [ ] 6.1 Add the `web` component to `scripts/build/publish-binaries.sh`; verify that the copied single file serves the page from an empty folder
-- [ ] 6.2 Add a container image for `netclaw-web`; verify that a daemon joins it, and that the enrolled daemon stays after a container restart
+- [x] 6.1 Add the `web` component to `scripts/build/publish-binaries.sh`; verify that the copied single file serves the page from an empty folder
+- [x] 6.2 Add a container image for `netclaw-web`; verify that a daemon joins it, and that the enrolled daemon stays after a container restart
 - [ ] 6.3 Add both to the release workflow; verify with a workflow run in the fork that publishes no release
 
 ## 7. Integration checks

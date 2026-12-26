@@ -15,6 +15,7 @@ on:
       - main
     paths:
       - 'docker/Dockerfile'
+      - 'docker/Dockerfile.web'
       - 'docker/entrypoint.sh'
       - 'docker/netclaw-cli-launcher.sh'
       - 'scripts/docker/**'
@@ -31,6 +32,7 @@ on:
       - feature/*
     paths:
       - 'docker/Dockerfile'
+      - 'docker/Dockerfile.web'
       - 'docker/entrypoint.sh'
       - 'docker/netclaw-cli-launcher.sh'
       - 'scripts/docker/**'
@@ -191,6 +193,14 @@ jobs:
           chmod +x scripts/docker/test-nonroot-cli.sh
           scripts/docker/test-nonroot-cli.sh "netclawd-pr:${{ steps.tag.outputs.tag }}"
 
+      - name: "Build and check the netclaw-web image"
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE=web IMAGE_REPO=netclaw-web-pr \
+            scripts/docker/build-image.sh "${{ steps.tag.outputs.tag }}"
+          scripts/docker/test-web-image.sh "netclaw-web-pr:${{ steps.tag.outputs.tag }}"
+
       - name: "Lint: ARG TARGETARCH must have no default (#1091)"
         shell: bash
         run: |
@@ -207,26 +217,27 @@ jobs:
           # The same applies to TARGETOS, TARGETPLATFORM, TARGETVARIANT,
           # BUILDARCH, BUILDOS, BUILDPLATFORM, BUILDVARIANT — all of the
           # predefined platform ARGs auto-injected by buildx.
-          DOCKERFILE="docker/Dockerfile"
           PREDEFINED='TARGETARCH|TARGETOS|TARGETPLATFORM|TARGETVARIANT|BUILDARCH|BUILDOS|BUILDPLATFORM|BUILDVARIANT'
 
-          if matches=$(grep -nE "^ARG (${PREDEFINED})=" "$DOCKERFILE"); then
-            echo "ERROR: predefined platform ARG declared with a default value (#1091)" >&2
-            echo "$matches" | sed 's/^/  /' >&2
-            echo "" >&2
-            echo "  A default value shadows buildx's per-platform injection," >&2
-            echo "  causing all manifest entries to use the same architecture." >&2
-            echo "  Use \`ARG <NAME>\` (no default). For single-arch builds," >&2
-            echo "  pass --build-arg <NAME>=<value> explicitly (see build-image.sh)." >&2
-            exit 1
-          fi
+          for DOCKERFILE in docker/Dockerfile docker/Dockerfile.web; do
+            if matches=$(grep -nE "^ARG (${PREDEFINED})=" "$DOCKERFILE"); then
+              echo "ERROR: predefined platform ARG declared with a default value (#1091)" >&2
+              echo "$matches" | sed 's/^/  /' >&2
+              echo "" >&2
+              echo "  A default value shadows buildx's per-platform injection," >&2
+              echo "  causing all manifest entries to use the same architecture." >&2
+              echo "  Use \`ARG <NAME>\` (no default). For single-arch builds," >&2
+              echo "  pass --build-arg <NAME>=<value> explicitly (see build-image.sh)." >&2
+              exit 1
+            fi
 
-          if ! grep -qE "^ARG TARGETARCH(\$|[[:space:]])" "$DOCKERFILE"; then
-            echo "ERROR: ARG TARGETARCH (no default) not declared in $DOCKERFILE" >&2
-            echo "  Expected at least one bare \`ARG TARGETARCH\` declaration so" >&2
-            echo "  buildx's per-platform value flows into the build stage." >&2
-            exit 1
-          fi
+            if ! grep -qE "^ARG TARGETARCH(\$|[[:space:]])" "$DOCKERFILE"; then
+              echo "ERROR: ARG TARGETARCH (no default) not declared in $DOCKERFILE" >&2
+              echo "  Expected at least one bare \`ARG TARGETARCH\` declaration so" >&2
+              echo "  buildx's per-platform value flows into the build stage." >&2
+              exit 1
+            fi
+          done
 
           echo "OK: no predefined platform ARG has a default; ARG TARGETARCH is declared."
 

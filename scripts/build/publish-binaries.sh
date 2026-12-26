@@ -12,13 +12,13 @@
 # add a second copy of these flags anywhere else.
 #
 # Usage:
-#   scripts/build/publish-binaries.sh --rid <rid> [--component cli|daemon|all]
+#   scripts/build/publish-binaries.sh --rid <rid> [--component cli|daemon|web|all]
 #                                     [--output-dir <dir>] [--version <ver>]
 #
 #   --rid          required: linux-x64 | linux-arm64 | win-x64 | osx-arm64
-#   --component    cli | daemon | all   (default: all)
-#   --output-dir   base output dir; components land in <dir>/cli and
-#                  <dir>/daemon   (default: ./publish)
+#   --component    cli | daemon | web | all   (default: all)
+#   --output-dir   base output dir; components land in <dir>/cli,
+#                  <dir>/daemon, and <dir>/web   (default: ./publish)
 #   --version      assembly version; when omitted, no -p:Version is passed
 #                  and the Directory.Build.props VersionPrefix is used
 set -euo pipefail
@@ -53,8 +53,8 @@ if [[ -z "$RID" ]]; then
 fi
 
 case "$COMPONENT" in
-  cli|daemon|all) ;;
-  *) echo "ERROR: --component must be cli, daemon, or all (got '$COMPONENT')" >&2; exit 2 ;;
+  cli|daemon|web|all) ;;
+  *) echo "ERROR: --component must be cli, daemon, web, or all (got '$COMPONENT')" >&2; exit 2 ;;
 esac
 
 # Flags common to every platform.
@@ -106,6 +106,9 @@ if [[ "$COMPONENT" == "cli" || "$COMPONENT" == "all" ]]; then
 fi
 if [[ "$COMPONENT" == "daemon" || "$COMPONENT" == "all" ]]; then
   publish_component daemon src/Netclaw.Daemon/Netclaw.Daemon.csproj
+fi
+if [[ "$COMPONENT" == "web" || "$COMPONENT" == "all" ]]; then
+  publish_component web src/Netclaw.Web/Netclaw.Web.csproj
 fi
 
 echo "✓ publish-binaries.sh: ${COMPONENT} (${RID}) → ${OUTPUT_DIR}"

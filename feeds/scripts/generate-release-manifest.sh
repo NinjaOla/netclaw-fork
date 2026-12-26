@@ -57,7 +57,15 @@ for checksums_file in "$CHECKSUMS_DIR"/checksums-*.txt; do
         # Determine component from filename
         # netclaw-0.2.0-linux-x64.tar.gz -> netclaw
         # netclawd-0.2.0-linux-x64.tar.gz -> netclawd
-        component=$(echo "$filename" | sed -E "s/^(netclawd?)-${VERSION}-.*/\1/")
+        case "$filename" in
+            "netclaw-${VERSION}-"*)  component="netclaw" ;;
+            "netclawd-${VERSION}-"*) component="netclawd" ;;
+            # `netclaw update` installs each asset that the manifest lists for its RID,
+            # also in releases that exist already. The web chat server is a separate
+            # program, so it must not be in the manifest.
+            "netclaw-web-${VERSION}-"*) continue ;;
+            *) echo "Error: unknown archive '$filename' in $checksums_file" >&2; exit 1 ;;
+        esac
 
         # Build download URL
         url="${BASE_URL}/${VERSION}/${filename}"

@@ -184,10 +184,22 @@ alias netclaw="$PWD/out/netclaw"
 ## Releasing
 
 Releases are cut by pushing a git tag; `.github/workflows/publish_release_binaries.yml`
-does the rest (GitHub release, signed binary manifest + archives to R2, multi-arch Docker
-image, and the system skills feed). The pushed tag MUST match `Directory.Build.props` —
+does the rest (GitHub release, signed binary manifest + archives to R2, and the multi-arch
+Docker images for `netclaw` and `netclaw-web`). The pushed tag MUST match `Directory.Build.props` —
 `<VersionPrefix>` for a stable tag, and `<VersionPrefix>` + `<VersionSuffix>` for a
 prerelease — or the workflow's version gate fails the release.
+
+The manifest does not list `netclaw-web`, because `netclaw update` installs each asset
+that the manifest lists.
+
+### Dry run
+
+A manual run of the workflow builds all binaries, archives, and images, and publishes
+nothing. It also works in a fork:
+
+```bash
+gh workflow run publish_release_binaries.yml --repo <owner>/<fork> --ref <branch>
+```
 
 ### Stable release
 

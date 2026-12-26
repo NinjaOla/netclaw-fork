@@ -16,11 +16,19 @@ barrier.
 
 ## Install
 
-No release contains `netclaw-web` yet. Build it from the source:
+A release that contains the web server has the archive
+`netclaw-web-<version>-<rid>` on its GitHub page. Extract the file `netclaw-web` into
+`~/netclaw-web/`. If your release does not have this archive, build the same file from
+the source:
 
 ```bash
-dotnet publish src/Netclaw.Web -c Release -o ~/netclaw-web
+scripts/build/publish-binaries.sh --rid linux-x64 --component web
+mkdir -p ~/netclaw-web && cp publish/web/netclaw-web ~/netclaw-web/
 ```
+
+The file needs no .NET installation. The installer and `netclaw update` do not install
+or update the web server. To update it, stop it, replace the file, and start it. To use
+a container, see [Container](#container).
 
 Create the data folder and its settings file:
 
@@ -42,6 +50,30 @@ server stops at startup and names the key when a value is wrong.
 
 Caution: keep the data folder. `daemon-listener.pem` is the identity of the
 server. If it is lost, each daemon refuses the server and must join again.
+
+### Container
+
+Build the image from the source. A release that contains the web server also has it as
+`ghcr.io/netclaw-dev/netclaw-web:<version>`.
+
+```bash
+IMAGE=web IMAGE_REPO=netclaw-web scripts/docker/build-image.sh dev
+docker run -d --name netclaw-web --restart unless-stopped --network host \
+  -v netclaw-web:/home/netclaw/.netclaw-web \
+  -e NETCLAW_WEB_DaemonListen=https://10.0.0.5:5443 \
+  netclaw-web:dev
+```
+
+The settings are the same as without a container. Give them as `NETCLAW_WEB_`
+variables, or put `netclaw-web.json` in the volume.
+
+- Keep the volume. It holds the certificate and the joined daemons.
+- If you mount a folder of the host, its owner must be user ID 1654.
+- Use `--network host` on Linux. With `-p`, Docker can replace the address of a client
+  with the address of its own gateway.
+
+Caution: do not put the address of the Docker gateway in `TrustedProxies`. Clients that
+go around the proxy can then also have that address.
 
 ## Join a daemon
 

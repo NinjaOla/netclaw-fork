@@ -29,7 +29,8 @@ unless the user asks for it.
 ### Settings of the web server
 
 The web server reads `netclaw-web.json` in its own data folder, `~/.netclaw-web`,
-on its own host. It does not read `netclaw.json`.
+on its own host. It does not read `netclaw.json`. `netclaw update` does not update the
+web server.
 
 | Key | Meaning |
 |---|---|

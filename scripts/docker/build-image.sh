@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the netclawd release Docker image locally.
+# Build a Netclaw release Docker image locally: netclawd, or netclaw-web with IMAGE=web.
 #
 # This script is the single entrypoint for building the release image.
 # Contributors, the PR validation workflow, and the release publish workflow
@@ -13,8 +13,12 @@
 #   NO_BUILD=1 scripts/docker/build-image.sh v0.11.1     # skip dotnet publish,
 #                                                        # reuse existing ./publish output
 #
+#   IMAGE=web scripts/docker/build-image.sh              # builds the web chat server
+#
 # Environment:
-#   IMAGE_REPO   Registry + image name (default: ghcr.io/netclaw-dev/netclaw)
+#   IMAGE        netclaw | web (default: netclaw)
+#   IMAGE_REPO   Registry + image name (default: ghcr.io/netclaw-dev/netclaw,
+#                or ghcr.io/netclaw-dev/netclaw-web with IMAGE=web)
 #   NO_BUILD     Set to 1 to skip `dotnet publish` (binaries must already exist)
 #   RID          Runtime identifier (default: linux-x64)
 set -euo pipefail
@@ -27,7 +31,16 @@ PUBLISH_ONLY=false
 if [[ "${2:-}" == "--publish-only" ]]; then
     PUBLISH_ONLY=true
 fi
-IMAGE_REPO="${IMAGE_REPO:-ghcr.io/netclaw-dev/netclaw}"
+IMAGE="${IMAGE:-netclaw}"
+# Each entry is <component>/<binary>, as publish-binaries.sh writes it.
+case "$IMAGE" in
+    netclaw) DEFAULT_REPO="ghcr.io/netclaw-dev/netclaw"; DOCKERFILE="docker/Dockerfile"
+             BINARIES=(cli/netclaw daemon/netclawd) ;;
+    web)     DEFAULT_REPO="ghcr.io/netclaw-dev/netclaw-web"; DOCKERFILE="docker/Dockerfile.web"
+             BINARIES=(web/netclaw-web) ;;
+    *) echo "ERROR: IMAGE must be netclaw or web (got '$IMAGE')" >&2; exit 2 ;;
+esac
+IMAGE_REPO="${IMAGE_REPO:-$DEFAULT_REPO}"
 IMAGE_TAG="${IMAGE_REPO}:${VERSION}"
 RID="${RID:-linux-x64}"
 NO_BUILD="${NO_BUILD:-0}"
@@ -55,26 +68,25 @@ echo "  NO_BUILD:         $NO_BUILD"
 # harness. Docker-specific logic (NO_BUILD, arch-suffixed copy, the RID guard
 # below) stays here; only the publish flags are delegated.
 if [[ "$NO_BUILD" != "1" ]]; then
-    pub_args=(--rid "$RID" --component all --output-dir ./publish)
+    pub_args=(--rid "$RID" --output-dir ./publish)
     if [[ -n "$ASSEMBLY_VERSION" ]]; then
         pub_args+=(--version "$ASSEMBLY_VERSION")
     fi
-    bash "${ROOT_DIR}/scripts/build/publish-binaries.sh" "${pub_args[@]}"
+    for binary in "${BINARIES[@]}"; do
+        bash "${ROOT_DIR}/scripts/build/publish-binaries.sh" --component "${binary%/*}" "${pub_args[@]}"
+    done
 else
     echo "→ NO_BUILD=1 — skipping dotnet publish"
 fi
 
 # Fail loudly if the binaries aren't where the Dockerfile expects them.
-if [[ ! -x ./publish/cli/netclaw ]]; then
-    echo "ERROR: ./publish/cli/netclaw is missing or not executable." >&2
-    echo "       Run without NO_BUILD=1 or publish the CLI binary first." >&2
-    exit 1
-fi
-if [[ ! -x ./publish/daemon/netclawd ]]; then
-    echo "ERROR: ./publish/daemon/netclawd is missing or not executable." >&2
-    echo "       Run without NO_BUILD=1 or publish the daemon binary first." >&2
-    exit 1
-fi
+for binary in "${BINARIES[@]}"; do
+    if [[ ! -x "./publish/$binary" ]]; then
+        echo "ERROR: ./publish/$binary is missing or not executable." >&2
+        echo "       Run without NO_BUILD=1 or publish the binary first." >&2
+        exit 1
+    fi
+done
 
 # Map RID to Docker TARGETARCH so the Dockerfile's arch-suffixed COPY works.
 case "$RID" in
@@ -84,11 +96,13 @@ case "$RID" in
 esac
 
 # Hard-link copy the single-arch publish output to the arch-suffixed paths
-# the Dockerfile expects (publish/cli-{arch}/, publish/daemon-{arch}/).
+# the Dockerfile expects (publish/<component>-{arch}/).
 # Symlinks don't survive Docker Buildx context transfer reliably.
-rm -rf "publish/cli-${DOCKER_ARCH}" "publish/daemon-${DOCKER_ARCH}" 2>/dev/null || true
-cp -rl publish/cli "publish/cli-${DOCKER_ARCH}"
-cp -rl publish/daemon "publish/daemon-${DOCKER_ARCH}"
+for binary in "${BINARIES[@]}"; do
+    component="${binary%/*}"
+    rm -rf "publish/${component}-${DOCKER_ARCH}" 2>/dev/null || true
+    cp -rl "publish/${component}" "publish/${component}-${DOCKER_ARCH}"
+done
 
 if [[ "$PUBLISH_ONLY" == "true" ]]; then
     echo "✓ Publish complete (--publish-only). Skipping Docker build."
@@ -97,7 +111,7 @@ fi
 
 echo "→ Building image $IMAGE_TAG..."
 docker build \
-    -f docker/Dockerfile \
+    -f "$DOCKERFILE" \
     -t "$IMAGE_TAG" \
     --build-arg "TARGETARCH=$DOCKER_ARCH" \
     --build-arg "NETCLAW_VERSION=$VERSION" \

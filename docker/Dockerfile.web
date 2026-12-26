@@ -1,0 +1,47 @@
+# Release image for netclaw-web: the web chat server that daemons connect to.
+#
+# scripts/docker/build-image.sh (IMAGE=web) and the release workflow lay out the
+# binaries as publish/web-{amd64,arm64}/netclaw-web. TARGETARCH has no default
+# value for the reason that docker/Dockerfile gives (#1091).
+#
+# The process starts no subprocess and needs no root step, so the image has no
+# init program and no entrypoint script. A container that exits had a wrong
+# setting or a used port, and its log names the cause.
+ARG TARGETARCH
+ARG NETCLAW_VERSION=unknown
+
+FROM ubuntu:24.04
+ARG TARGETARCH
+ARG NETCLAW_VERSION=unknown
+
+# ca-certificates: HTTPS to a speech service. libicu74: required by the .NET runtime.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates libicu74 \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --chmod=755 publish/web-${TARGETARCH}/netclaw-web /usr/local/bin/netclaw-web
+
+# A new named volume takes the owner and the mode of this folder. It holds the
+# certificate key, so no other user can read it.
+RUN groupadd --gid 1654 netclaw \
+ && useradd --uid 1654 --gid netclaw --create-home netclaw \
+ && install -d -m 700 -o netclaw -g netclaw /home/netclaw/.netclaw-web
+
+ENV HOME=/home/netclaw
+ENV NETCLAW_WEB_HOME=/home/netclaw/.netclaw-web
+
+# The certificate and the list of joined daemons. Without a volume that stays,
+# each daemon must join again after an image update.
+VOLUME /home/netclaw/.netclaw-web
+
+EXPOSE 5280 5443
+
+USER netclaw
+
+LABEL org.opencontainers.image.source="https://github.com/netclaw-dev/netclaw" \
+      org.opencontainers.image.title="netclaw-web" \
+      org.opencontainers.image.description="Netclaw web chat server" \
+      org.opencontainers.image.version="${NETCLAW_VERSION}" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
+ENTRYPOINT ["/usr/local/bin/netclaw-web"]
