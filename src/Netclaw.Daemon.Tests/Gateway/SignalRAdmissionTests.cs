@@ -84,6 +84,28 @@ public sealed class SignalRAdmissionTests(ITestOutputHelper output) : TestKit(ou
             .WithSessionManager().WithSignalRGateway();
     }
 
+    [Fact]
+    public async Task Client_gets_the_processing_state_before_the_model_replies()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var client = await ConnectAsync();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var output = client.On<SessionOutputDto>("ReceiveOutput", value =>
+        {
+            if (value.Type == SessionOutputTypes.ProcessingState)
+                (value.IsProcessing == true ? started : stopped).TrySetResult();
+        });
+        var ensured = await client.InvokeAsync<SessionEnsureResultDto>("EnsureSession", null, "tui", ct);
+
+        await client.InvokeAsync("SendMessage", ensured.SessionId, "hello", ct);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.False(stopped.Task.IsCompleted);
+
+        _model.Release.TrySetResult();
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+    }
+
     [Theory]
     [InlineData(false, false, false, false, false)]
     [InlineData(true, false, false, false, false)]

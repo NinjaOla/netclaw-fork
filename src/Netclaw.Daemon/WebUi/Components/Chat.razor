@@ -38,6 +38,8 @@
             <button class="menu" aria-label="Show the chat list" @onclick="() => _sidebarOpen = !_sidebarOpen">&#9776;</button>
             <h1>@(_state.Title ?? "New chat")</h1>
             <span class="status" role="status">@StatusText</span>
+            <button class="details-toggle" aria-pressed="@(_showDetails ? "true" : "false")" title="Show reasoning, tool calls, and model figures"
+                    @onclick="() => _showDetails = !_showDetails">Details</button>
         </header>
         <div class="transcript" @ref="_transcript">
             <div class="column">
@@ -47,7 +49,7 @@
                 }
                 @foreach (var item in _state.Items)
                 {
-                    <ChatRow @key="item.Id" Item="item" />
+                    <ChatRow @key="item.Id" Item="item" ShowDetails="_showDetails" />
                 }
                 @foreach (var prompt in _state.Prompts)
                 {

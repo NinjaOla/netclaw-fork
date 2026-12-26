@@ -41,6 +41,7 @@ public sealed partial class Chat : IAsyncDisposable
     private bool _signedOut;
     private bool _remoteSignIn;
     private bool _sidebarOpen;
+    private bool _showDetails = true;
     private bool _voiceOn;
     private bool _voiceMuted;
     private bool _streamedText;

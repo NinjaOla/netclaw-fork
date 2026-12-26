@@ -59,7 +59,9 @@ internal sealed class SignalRSessionActor : ReceiveActor, IWithUnboundedStash, I
 
     private SessionPipelineOptions BuildOptions() => new()
     {
-        ChannelType = _channelType
+        ChannelType = _channelType,
+        // Full omits the processing state. The web chat needs it to show work before the first token.
+        Filter = OutputFilter.Full | OutputFilter.ProcessingState
     };
 
     private void Initializing()

@@ -13,6 +13,15 @@ Add this to `~/.netclaw/config/netclaw.json`, and restart the daemon:
 
 Open `http://127.0.0.1:5199`. The page works only on the daemon host.
 
+## Details
+
+The page shows the reasoning, the tool calls, and the token figures of each
+model call. **Details** in the header closes or opens all of them.
+
+A chat that you open again shows its latest 50 stored tool calls, but not its
+reasoning or figures. The daemon writes the reasoning only to the text log at
+`~/.netclaw/sessions/<session>/logs/session.log`.
+
 ## Reverse proxy
 
 ```json

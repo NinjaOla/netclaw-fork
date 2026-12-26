@@ -55,6 +55,33 @@ public sealed class ChatSessionStateTests
         Assert.Equal("Build", _state.Title);
     }
 
+    [Fact]
+    public void Reopened_chat_shows_its_stored_tool_calls_in_order()
+    {
+        Apply(SessionOutputTypes.SessionJoined, o => o with
+        {
+            RecentMessages =
+            [
+                new ChatMessageDto("user", "check") { ToolCalls = [new ChatToolCallDto("1", "file_read", "{}", "denied", true)] },
+                new ChatMessageDto("assistant", "Done.")
+            ]
+        });
+
+        Assert.Equal([ChatItemKind.User, ChatItemKind.Tool, ChatItemKind.Assistant], _state.Items.Select(item => item.Kind));
+        Assert.Equal("denied", _state.Items[1].Text);
+        Assert.True(_state.Items[1].Failed);
+        Assert.False(_state.Items[1].Pending);
+    }
+
+    [Fact]
+    public void Usage_row_shows_only_the_figures_that_the_provider_reported()
+    {
+        Apply(SessionOutputTypes.Usage, o => o with { InputTokens = 10824, OutputTokens = 72, PromptMs = 1500 });
+        Assert.Equal("Model call: 10,824 tokens in · 72 tokens out · 1.5 s to read the prompt", Assert.Single(_state.Items).Text);
+        Apply(SessionOutputTypes.Usage);
+        Assert.Single(_state.Items);
+    }
+
     [Theory]
     [InlineData(ChatSendStatus.Admitted, 1, false)]
     [InlineData(ChatSendStatus.Unconfirmed, 1, true)]

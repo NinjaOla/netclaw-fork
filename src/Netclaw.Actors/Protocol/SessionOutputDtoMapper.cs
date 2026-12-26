@@ -196,7 +196,7 @@ public static class SessionOutputDtoMapper
             TimestampMs = msg.TimestampMs,
             Title = msg.Title,
             TurnCount = msg.TurnCount,
-            RecentMessages = msg.RecentMessages?.Select(m => new ChatMessageDto(m.Role, m.Content)).ToList()
+            RecentMessages = msg.RecentMessages?.ToList()
         },
 
         ToolInteractionRequest msg => new SessionOutputDto

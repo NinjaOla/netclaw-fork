@@ -3,13 +3,14 @@
 //      Copyright (C) 2026 - 2026 Petabridge, LLC <https://petabridge.com>
 // </copyright>
 // -----------------------------------------------------------------------
+using System.Globalization;
 using System.Text;
 using Netclaw.Actors.Protocol;
 using static Netclaw.Actors.Sessions.SessionProtocol;
 
 namespace Netclaw.Daemon.WebUi;
 
-public enum ChatItemKind { User, Assistant, Thinking, Tool, File, Notice, Error }
+public enum ChatItemKind { User, Assistant, Thinking, Tool, File, Usage, Notice, Error }
 
 /// <summary>One visible row of the transcript.</summary>
 public sealed class ChatItem(int id, ChatItemKind kind)
@@ -114,6 +115,16 @@ internal sealed class ChatSessionState
                     {
                         var kind = message.Role == "user" ? ChatItemKind.User : ChatItemKind.Assistant;
                         Add(new ChatItem(_nextId++, kind)).Append(message.Content);
+                        foreach (var call in message.ToolCalls ?? [])
+                        {
+                            Add(new ChatItem(_nextId++, ChatItemKind.Tool)
+                            {
+                                CallId = call.CallId,
+                                Label = call.ToolName,
+                                Detail = call.ArgumentsJson,
+                                Failed = call.Failed
+                            }).Append(call.Result ?? "The chat history has no result for this call.");
+                        }
                     }
                 }
 
@@ -196,6 +207,8 @@ internal sealed class ChatSessionState
 
             case SessionOutputTypes.Usage:
                 ContextUsedPercent = output.UsagePercent ?? ContextUsedPercent;
+                if (DescribeUsage(output) is { Length: > 0 } usage)
+                    Add(new ChatItem(_nextId++, ChatItemKind.Usage)).Append(usage);
                 break;
 
             case SessionOutputTypes.Error:
@@ -226,6 +239,25 @@ internal sealed class ChatSessionState
                     item.Pending = false;
                 break;
         }
+    }
+
+    // A provider reports only some of these figures. An absent figure is not shown as zero.
+    private static string DescribeUsage(SessionOutputDto usage)
+    {
+        var parts = new List<string>();
+        void AddPart(IFormattable? value, string format, string label)
+        {
+            if (value is not null)
+                parts.Add($"{value.ToString(format, CultureInfo.InvariantCulture)} {label}");
+        }
+
+        AddPart(usage.InputTokens, "N0", "tokens in");
+        AddPart(usage.CachedInputTokens, "N0", "cached");
+        AddPart(usage.OutputTokens, "N0", "tokens out");
+        AddPart(usage.ReasoningTokens, "N0", "reasoning");
+        AddPart(usage.PromptMs / 1000, "0.0", "s to read the prompt");
+        AddPart(usage.PredictedPerSecond, "0.0", "tokens/s");
+        return parts.Count == 0 ? string.Empty : $"Model call: {string.Join(" · ", parts)}";
     }
 
     private bool HasThinkingInTurn()

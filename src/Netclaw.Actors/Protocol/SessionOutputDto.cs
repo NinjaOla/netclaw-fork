@@ -37,10 +37,17 @@ public static class SessionOutputTypes
 }
 
 /// <summary>
-/// Lightweight DTO for a chat message carried on the wire (role + content only).
+/// Lightweight DTO for a chat message carried on the wire.
 /// Used to replay recent history when resuming a session.
 /// </summary>
-public sealed record ChatMessageDto(string Role, string Content);
+public sealed record ChatMessageDto(string Role, string Content)
+{
+    /// <summary>Tool calls between this message and the next one. Null when there are none, or from an older daemon.</summary>
+    public IReadOnlyList<ChatToolCallDto>? ToolCalls { get; init; }
+}
+
+/// <summary>One stored tool call. <paramref name="Result"/> is null when the history has no result.</summary>
+public sealed record ChatToolCallDto(string CallId, string ToolName, string? ArgumentsJson, string? Result, bool Failed);
 
 /// <summary>
 /// Wire-safe DTO for session output. Flattens the discriminated union
