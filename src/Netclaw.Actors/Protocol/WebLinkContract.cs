@@ -16,6 +16,9 @@ public static class WebLinkContract
     public const int Version = 1;
 
     public const string HubPath = "/daemon/hub";
+
+    /// <summary>A POST of <see cref="WebLinkEnrollRequest"/> exchanges a one-time code for a token.</summary>
+    public const string EnrollPath = "/daemon/enroll";
 }
 
 /// <summary>Operations that the web server can call on a daemon.</summary>
@@ -41,6 +44,11 @@ public interface IWebLinkServer
 
     Task Output(string chatId, SessionOutputDto output);
 }
+
+public sealed record WebLinkEnrollRequest(string? Code, string? Name);
+
+/// <summary>Exactly one of the two values is present.</summary>
+public sealed record WebLinkEnrollResponse(string? Token, string? Refusal);
 
 public sealed record WebLinkHello(int ContractVersion, string DaemonVersion);
 

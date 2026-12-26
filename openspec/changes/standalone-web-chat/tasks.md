@@ -13,22 +13,22 @@
 - [x] 2.5 Add reconnect with delay and jitter, chat closure on a lost link, and the stop after HTTP 401; verify with virtual time and a fake server failure
 - [x] 2.6 Add `AllowApprovals` with the immediate denial and the refusal of a forged answer; verify both values, and that a refused answer never runs the tool
 - [x] 2.7 Update `docs/architecture/tool-authorization.md` for the new consent surface; verify that it names the owner and links to the rule
-- [ ] 2.8 Review the focused mutation scope for the identity function and the approval gate; verify that each added target fails when its check is removed
+- [x] 2.8 Review the focused mutation scope for the identity function and the approval gate; verify that each added target fails when its check is removed
 
 ## 3. Web server
 
-- [ ] 3.1 Create `Netclaw.Web` with its settings file, environment prefix, and startup validation; verify one failure test for each rule
-- [ ] 3.2 Add the access modes and the Host and Origin checks; verify a permitted and a refused request for each mode, a foreign WebSocket, and a rebound name
-- [ ] 3.3 Add the daemon listener with its generated certificate; verify the 404 in both directions, and that the certificate stays after a restart
-- [ ] 3.4 Add `DaemonStore`, enrollment codes, and the lockout; verify a valid, wrong, expired, and used code, a duplicate name, a damaged file, and that the file has no raw token
-- [ ] 3.5 Add the link hub, the token check, `Hello`, and replacement of a duplicate connection; verify revocation of a live connection and an unknown contract version
+- [x] 3.1 Create `Netclaw.Web` with its settings file, environment prefix, and startup validation; verify one failure test for each rule
+- [x] 3.2 Add the access modes and the Host and Origin checks; verify a permitted and a refused request for each mode, a foreign WebSocket, and a rebound name
+- [x] 3.3 Add the daemon listener with its generated certificate; verify the 404 in both directions, and that the certificate stays after a restart
+- [x] 3.4 Add `DaemonStore`, enrollment codes, and the lockout; verify a valid, wrong, expired, and used code, a duplicate name, a damaged file, and that the file has no raw token
+- [x] 3.5 Add the link hub, the token check, `Hello`, and replacement of a duplicate connection; verify revocation of a live connection and an unknown contract version
 
 ## 4. Move the page
 
-- [ ] 4.1 Move the page, assets, Markdown renderer, and their tests to `Netclaw.Web` with `LinkedChatConnection`; verify that the moved tests pass
-- [ ] 4.2 Add the daemon list, online state, "Add a daemon", and "Remove" to the page; verify in a browser with two daemons, and with one of them stopped
-- [ ] 4.3 Move the voice endpoints and the `Voice` settings; verify the moved tests and one spoken turn in Chromium with a recorded microphone file
-- [ ] 4.4 Delete the page, sign-in, instances, and voice code from `Netclaw.Daemon`, and delete `WebUi` and `Voice` from the schema; verify that the daemon answers 404 on `/` and that doctor names the runbook for an old configuration, and that the `web-link` gate and the other `Netclaw.Daemon` mutation gates run again (Stryker cannot compile Razor code in that project)
+- [x] 4.1 Move the page, assets, Markdown renderer, and their tests to `Netclaw.Web` with `LinkedChatConnection`; verify that the moved tests pass
+- [x] 4.2 Add the daemon list, online state, "Add a daemon", and "Remove" to the page; verify in a browser with two daemons, and with one of them stopped
+- [x] 4.3 Move the voice endpoints and the `Voice` settings; verify the moved tests and one spoken turn in Chromium with a recorded microphone file
+- [x] 4.4 Delete the page, sign-in, instances, and voice code from `Netclaw.Daemon`, and delete `WebUi` and `Voice` from the schema; verify that the daemon answers 404 on `/` and that doctor names the runbook for an old configuration, and that the `web-link` gate and the other `Netclaw.Daemon` mutation gates run again (Stryker cannot compile Razor code in that project)
 
 ## 5. CLI and operation
 

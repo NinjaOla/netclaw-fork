@@ -60,6 +60,19 @@ public sealed class ConfigSchemaDoctorCheckTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("""{"configVersion":1,"WebUi":{"Enabled":true}}""")]
+    [InlineData("""{"configVersion":1,"Voice":{"SpeechToText":{"Provider":"browser"}}}""")]
+    public async Task Old_web_chat_section_names_the_runbook(string json)
+    {
+        var paths = new NetclawPaths(CreateTempBasePath());
+        paths.EnsureDirectoriesExist();
+        await File.WriteAllTextAsync(paths.NetclawConfigPath, json, TestContext.Current.CancellationToken);
+        var result = await new ConfigSchemaDoctorCheck(paths).RunAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(DoctorSeverity.Warning, result.Severity);
+        Assert.Contains("docs/runbooks/web-chat-and-voice.md", result.Remediation);
+    }
+
     [Fact]
     public void HasEnvironmentConfig_CountsOnlyConfigBindingVariables()
     {

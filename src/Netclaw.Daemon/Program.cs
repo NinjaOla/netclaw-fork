@@ -51,7 +51,6 @@ using Netclaw.Daemon.Reminders;
 using Netclaw.Daemon.Skills;
 using Netclaw.Daemon.Webhooks;
 using Netclaw.Daemon.WebLink;
-using Netclaw.Daemon.WebUi;
 using Netclaw.Embeddings;
 using Netclaw.Search;
 using Netclaw.Tools;
@@ -217,7 +216,6 @@ static async Task RunDaemonAsync(
     builder.Services.AddSingleton<IRemoteAuthSchemeRegistration, DevicePairingSchemeRegistration>();
     builder.Services.AddNetclawAuthSchemes(daemonConfig);
     builder.Services.AddAuthorization();
-    builder.Services.AddWebUi(builder.Configuration, daemonConfig);
 
     // Add OpenAPI
     builder.Services.AddOpenApi();
@@ -397,8 +395,6 @@ static async Task RunDaemonAsync(
     app.MapProviderOAuthEndpoints();
 
     app.MapLifecycleEndpoints();
-
-    app.MapWebUi();
 
     // Register tools that need DI-resolved dependencies after the container is built.
     ChannelToolRegistration.RegisterChannelTools(app.Services);

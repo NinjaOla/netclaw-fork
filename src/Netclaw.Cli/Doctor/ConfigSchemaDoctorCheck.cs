@@ -125,6 +125,15 @@ public sealed class ConfigSchemaDoctorCheck(NetclawPaths paths) : IDoctorCheck
                 "Correct the fields listed above in netclaw.json, or check configVersion. Move credentials with `netclaw secrets set <key> <value>`."));
         }
 
+        // The schema root is open, so a section that no code reads would pass without a message.
+        if (obj.ContainsKey("WebUi") || obj.ContainsKey("Voice"))
+        {
+            return Task.FromResult(DoctorCheckResult.Warning(
+                "Config Schema",
+                "The daemon ignores the WebUi and Voice sections. The web chat is now the separate program netclaw-web.",
+                "Copy the Voice section to netclaw-web.json, then remove both sections from netclaw.json. See docs/runbooks/web-chat-and-voice.md."));
+        }
+
         if (syntheticVersion)
         {
             return Task.FromResult(DoctorCheckResult.Warning(

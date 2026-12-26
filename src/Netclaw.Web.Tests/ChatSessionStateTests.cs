@@ -4,11 +4,10 @@
 // </copyright>
 // -----------------------------------------------------------------------
 using Netclaw.Actors.Protocol;
-using Netclaw.Daemon.WebUi;
 using Xunit;
 using static Netclaw.Actors.Sessions.SessionProtocol;
 
-namespace Netclaw.Daemon.Tests.WebUi;
+namespace Netclaw.Web.Tests;
 
 public sealed class ChatSessionStateTests
 {
@@ -108,6 +107,17 @@ public sealed class ChatSessionStateTests
         Apply(SessionOutputTypes.ToolInteractionClosed, o => o with { CallId = "c", InteractionWithdrawReason = "TurnEnded" });
         Assert.Empty(_state.Prompts);
         Assert.Contains("TurnEnded", _state.Items[^1].Text);
+    }
+
+    [Fact]
+    public void Prompt_without_options_shows_the_reason_and_waits_for_nothing()
+    {
+        Apply(SessionOutputTypes.ToolInteraction, o => o with
+        {
+            CallId = "c", ToolName = "shell_execute", InteractionOptions = [], InteractionNotes = "Set WebChannel.AllowApprovals"
+        });
+        Assert.Empty(_state.Prompts);
+        Assert.Contains("WebChannel.AllowApprovals", Assert.Single(_state.Items).Text);
     }
 
     private void Apply(string type, Func<SessionOutputDto, SessionOutputDto>? configure = null)

@@ -9,7 +9,7 @@ using Markdig.Renderers.Html;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
-namespace Netclaw.Daemon.WebUi;
+namespace Netclaw.Web;
 
 /// <summary>
 /// Renders model text for the page. Model text is untrusted: a prompt injection can author it. The result

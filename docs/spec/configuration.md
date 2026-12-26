@@ -734,46 +734,56 @@ restart. The daemon needs no open port for the link.
 | `Token` | string? | `null` | Credential of this daemon. Store it in `secrets.json`. |
 | `AllowApprovals` | bool | `false` | Permits the page to answer approval prompts of its own chats. With `false`, the daemon denies such a call at once. |
 
-### Web Chat
+### Web Chat Server
 
-The web chat page. The daemon serves it at `/`. The page holds Operator
-authority, so it is off by default. A change needs a daemon restart. See
-[the web chat runbook](../runbooks/web-chat-and-voice.md) for complete examples.
+The chat page is not a part of the daemon. The separate program `netclaw-web`
+serves it, and it reads its own file `netclaw-web.json`. The file is in the data
+folder: `~/.netclaw-web`, or the folder in `NETCLAW_WEB_HOME`. An environment
+variable with the prefix `NETCLAW_WEB_` replaces a value, for example
+`NETCLAW_WEB_Access__Mode`. The server does not start with an unknown key.
 
 ```json
 {
-  "WebUi": {
-    "Enabled": true,
+  "Listen": "http://10.0.0.5:5280",
+  "DaemonListen": "https://10.0.0.5:5443",
+  "Access": {
+    "Mode": "proxy",
     "PublicOrigin": "https://chat.example.com",
-    "Instances": {
-      "lab": { "Url": "https://lab.example.com" }
-    }
+    "TrustedProxies": ["10.0.0.2"]
   }
 }
 ```
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `Enabled` | bool | `false` | Serves the page. Valid only with exposure mode `local` or `reverse-proxy`. |
-| `PublicOrigin` | string? | `null` | The HTTPS origin of the page, without a path. Required in `reverse-proxy` mode. |
-| `Instances.<name>.Url` | string | none | Origin of another daemon. HTTPS is required for an address that is not loopback. |
-| `Instances.<name>.DeviceToken` | string? | `null` | Device token for that daemon. Required for an address that is not loopback. Store it in `secrets.json`. |
+| `Listen` | string | `http://127.0.0.1:5280` | The page listener: HTTP, an IP address, and a port. |
+| `DaemonListen` | string? | `null` | The daemon listener: HTTPS, an IP address, and a port. Without it, no daemon can connect. |
+| `DaemonUrl` | string? | `null` | The address in the join command. Set it when `DaemonListen` is `0.0.0.0`. |
+| `Access.Mode` | string | `loopback` | `loopback`, `proxy`, or `trusted-network`. |
+| `Access.PublicOrigin` | string? | `null` | The origin that the browser shows, without a path. Required for `proxy` and `trusted-network`. |
+| `Access.TrustedProxies` | string[] | `[]` | IP addresses or CIDR ranges of the authenticated proxy. Required for `proxy`. |
 
-The name `home` is reserved for the daemon that serves the page.
+Caution: the page has no sign-in. In `trusted-network` mode, each client that can
+reach the port has Operator authority on each joined daemon.
 
-### Voice
+The proxy must keep the `Host` header and forward WebSocket upgrades. The server
+compares `Host` with `PublicOrigin`.
 
-Speech input and output of the web chat. The two directions are independent.
+The data folder also holds `daemons.json` and `daemon-listener.pem`. If the
+certificate file is lost, each daemon must join again.
+
+The `Voice` section of the same file controls speech input and speech output. The
+two directions are independent.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `SpeechToText.Provider` | string | `none` | `none`, `browser`, or `openai-compatible`. |
-| `SpeechToText.Endpoint` | string? | `null` | Base URL with the version path. Required for `openai-compatible`. |
-| `SpeechToText.ModelId` | string? | `null` | Model. Required for `openai-compatible`. |
-| `SpeechToText.ApiKey` | string? | `null` | Store it in `secrets.json`. |
-| `SpeechToText.Language` | string? | `null` | BCP 47 language, for example `en`. |
-| `TextToSpeech.*` | | | The same fields as `SpeechToText`. |
-| `TextToSpeech.VoiceId` | string? | `null` | Voice name of the provider. |
+| `Voice.SpeechToText.Provider` | string | `none` | `none`, `browser`, or `openai-compatible`. |
+| `Voice.SpeechToText.Endpoint` | string? | `null` | Base URL with the version path. Required for `openai-compatible`. |
+| `Voice.SpeechToText.ModelId` | string? | `null` | Model. Required for `openai-compatible`. |
+| `Voice.SpeechToText.ApiKey` | string? | `null` | The browser never gets it. |
+| `Voice.SpeechToText.Language` | string? | `null` | BCP 47 language, for example `en`. |
+| `Voice.TextToSpeech.*` | | | The same fields as `SpeechToText`. |
+| `Voice.TextToSpeech.VoiceId` | string? | `null` | Voice name of the provider. |
 
 The `browser` speech-to-text provider can send audio to the browser vendor.
 

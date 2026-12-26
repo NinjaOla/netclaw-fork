@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <AssemblyName>netclaw-web</AssemblyName>
+        <OutputType>Exe</OutputType>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+        <!-- One operator uses this process, so Server GC would only raise its memory use. See #1294. -->
+        <ServerGarbageCollection>false</ServerGarbageCollection>
+        <!-- slopwatch-ignore: SW005 The speech interfaces of Microsoft.Extensions.AI are marked experimental. VoiceEndpoints.cs is their only user, so an API change breaks the build in one file. -->
+        <NoWarn>$(NoWarn);MEAI001</NoWarn>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Netclaw.Web.Tests"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Markdig"/>
+        <PackageReference Include="Microsoft.Extensions.AI"/>
+        <PackageReference Include="Microsoft.Extensions.AI.OpenAI"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <EmbeddedResource Include="Assets\*" LogicalName="Netclaw.Web/%(Filename)%(Extension)" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Netclaw.Actors\Netclaw.Actors.csproj"/>
+        <ProjectReference Include="..\Netclaw.Configuration\Netclaw.Configuration.csproj"/>
+    </ItemGroup>
+
+    <!-- The release is one file without a wwwroot folder, so the Blazor script is embedded too. -->
+    <Target Name="EmbedBlazorScript" DependsOnTargets="ResolveStaticWebAssetsInputs" BeforeTargets="AssignTargetPaths">
+        <ItemGroup>
+            <_BlazorScript Include="@(StaticWebAsset)" Condition="'%(Filename)%(Extension)' == 'blazor.web.js'" />
+            <EmbeddedResource Include="@(_BlazorScript->'%(FullPath)')" LogicalName="Netclaw.Web/blazor.web.js" />
+        </ItemGroup>
+        <Error Condition="'@(_BlazorScript)' == ''" Text="blazor.web.js was not found, so the web chat cannot be embedded." />
+    </Target>
+
+</Project>

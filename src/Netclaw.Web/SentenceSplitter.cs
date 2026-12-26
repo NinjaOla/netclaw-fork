@@ -6,7 +6,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Netclaw.Daemon.WebUi;
+namespace Netclaw.Web;
 
 /// <summary>
 /// Cuts streamed reply text into sentences for speech. It drops code blocks and Markdown marks.

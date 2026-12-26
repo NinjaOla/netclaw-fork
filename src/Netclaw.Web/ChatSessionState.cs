@@ -8,7 +8,7 @@ using System.Text;
 using Netclaw.Actors.Protocol;
 using static Netclaw.Actors.Sessions.SessionProtocol;
 
-namespace Netclaw.Daemon.WebUi;
+namespace Netclaw.Web;
 
 public enum ChatItemKind { User, Assistant, Thinking, Tool, File, Usage, Notice, Error }
 
@@ -65,6 +65,9 @@ internal sealed class ChatSessionState
     public string? Title { get; private set; }
     public bool Busy { get; private set; }
     public double? ContextUsedPercent { get; private set; }
+
+    /// <summary>A message without a confirmation is only in this transcript, so the page must not discard it by itself.</summary>
+    public bool HasUnconfirmedMessage => _items.Any(item => item is { Kind: ChatItemKind.User, Failed: true });
 
     /// <summary>Removes a prompt that the operator answered.</summary>
     public void CompletePrompt(string callId) => _prompts.RemoveAll(prompt => prompt.CallId == callId);
@@ -215,6 +218,11 @@ internal sealed class ChatSessionState
                 AddNotice(ChatItemKind.Error, output.ErrorMessage ?? "The daemon reported an error without a message.");
                 break;
 
+            case SessionOutputTypes.ToolInteraction when output.InteractionOptions is not { Count: > 0 }:
+                // The daemon removed the options, because it does not accept this answer from the page.
+                AddNotice(ChatItemKind.Error, $"Approval of {output.ToolName ?? "a tool"}: {output.InteractionNotes}");
+                break;
+
             case SessionOutputTypes.ToolInteraction:
                 _prompts.RemoveAll(prompt => prompt.CallId == output.CallId);
                 _prompts.Add(new ApprovalPrompt(
@@ -223,7 +231,7 @@ internal sealed class ChatSessionState
                     output.InteractionDisplayText ?? string.Empty,
                     output.InteractionNotes,
                     output.InteractionCwd,
-                    output.InteractionOptions ?? []));
+                    output.InteractionOptions));
                 break;
 
             case SessionOutputTypes.ToolInteractionClosed:

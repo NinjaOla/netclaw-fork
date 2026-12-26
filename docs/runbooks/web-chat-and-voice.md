@@ -1,5 +1,12 @@
 # Web chat and voice
 
+> **Out of date.** The daemon does not serve the page now. The program
+> `netclaw-web` does, and the daemon ignores `WebUi` and `Voice` in
+> `netclaw.json`. Move `Voice` to `netclaw-web.json`, then remove both sections.
+> See [the server settings](../spec/configuration.md#web-chat-server). Task 5.3 of
+> the change `standalone-web-chat` rewrites this runbook. Until then, only the
+> parts about Details and speech servers are correct.
+
 The daemon can serve a chat page at `/`. The page is off by default, because
 each user of the page has Operator authority.
 

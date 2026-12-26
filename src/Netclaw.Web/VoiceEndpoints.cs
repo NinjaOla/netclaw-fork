@@ -9,10 +9,10 @@ using Microsoft.Extensions.AI;
 using Netclaw.Configuration;
 using OpenAI;
 
-namespace Netclaw.Daemon.WebUi;
+namespace Netclaw.Web;
 
 /// <summary>
-/// The server side of speech. The daemon calls the speech server, so its address and API key stay here.
+/// The server side of speech. The web server calls the speech server, so its address and API key stay here.
 /// Another vendor needs one more <see cref="SpeechProviders"/> value and one more client here.
 /// </summary>
 internal sealed class SpeechClients : IDisposable
@@ -60,12 +60,8 @@ internal static class VoiceEndpoints
 
     public static void MapVoiceEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/voice/transcriptions", TranscribeAsync)
-            .RequireAuthorization(WebUiHosting.PolicyName)
-            .WithName("TranscribeSpeech").WithSummary("Transcribe one WAV utterance of the web chat.").WithTags("Voice");
-        app.MapPost("/api/voice/speech", SpeakAsync)
-            .RequireAuthorization(WebUiHosting.PolicyName)
-            .WithName("SynthesizeSpeech").WithSummary("Speak one text segment of the web chat.").WithTags("Voice");
+        app.MapPost("/api/voice/transcriptions", TranscribeAsync);
+        app.MapPost("/api/voice/speech", SpeakAsync);
     }
 
     private static async Task<IResult> TranscribeAsync(
@@ -135,9 +131,9 @@ internal static class VoiceEndpoints
     private static IResult Failed(ILoggerFactory loggerFactory, Exception ex, string operation)
     {
         // The exception can name the server address, so only the log gets it.
-        loggerFactory.CreateLogger("Netclaw.Daemon.WebUi.Voice").LogWarning(ex, "{Operation} failed.", operation);
+        loggerFactory.CreateLogger("Netclaw.Web.Voice").LogWarning(ex, "{Operation} failed.", operation);
         return TypedResults.Json(
-            new VoiceErrorResponse($"{operation} failed. The daemon log has the cause."),
+            new VoiceErrorResponse($"{operation} failed. The log of the web server has the cause."),
             statusCode: StatusCodes.Status502BadGateway);
     }
 }

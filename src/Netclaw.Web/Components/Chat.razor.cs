@@ -3,16 +3,12 @@
 //      Copyright (C) 2026 - 2026 Petabridge, LLC <https://petabridge.com>
 // </copyright>
 // -----------------------------------------------------------------------
-using System.Security.Claims;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.JSInterop;
 using Netclaw.Actors.Protocol;
-using Netclaw.Configuration;
 
-namespace Netclaw.Daemon.WebUi.Components;
+namespace Netclaw.Web.Components;
 
 /// <summary>The chat page. All its state belongs to one circuit.</summary>
 public sealed partial class Chat : IAsyncDisposable
@@ -24,22 +20,23 @@ public sealed partial class Chat : IAsyncDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SentenceSplitter _splitter = new();
     private ChatSessionState _state = new();
+    private IReadOnlyList<DaemonSummary> _daemons = [];
     private IReadOnlyList<ChatSessionSummary> _sessions = [];
     private IChatConnection? _connection;
     private Observer? _observer;
-    private ClaimsPrincipal _principal = new();
     private IJSObjectReference? _module;
     private DotNetObjectReference<Chat>? _self;
     private ElementReference _transcript;
     private ElementReference _composer;
-    private string _instance = WebUiConfig.HomeInstanceName;
+    private string? _daemon;
+    private EnrollmentCode? _joinCode;
+    private bool _joinOpen;
+    private bool _confirmRemove;
     private string? _sessionId;
     private string? _answering;
     private string? _listError;
     private string? _fatal;
     private string? _voiceError;
-    private bool _signedOut;
-    private bool _remoteSignIn;
     private bool _sidebarOpen;
     private bool _showDetails = true;
     private bool _voiceOn;
@@ -47,10 +44,10 @@ public sealed partial class Chat : IAsyncDisposable
     private bool _streamedText;
     private bool _renderScheduled;
 
-    [Inject] private ChatInstances Instances { get; set; } = null!;
-    [Inject] private WebUiAccess Access { get; set; } = null!;
+    [Inject] private DaemonLinks Links { get; set; } = null!;
+    [Inject] private DaemonEnrollment Enrollment { get; set; } = null!;
+    [Inject] private DaemonJoinInfo JoinInfo { get; set; } = null!;
     [Inject] private VoiceConfig Voice { get; set; } = null!;
-    [Inject] private AuthenticationStateProvider Authentication { get; set; } = null!;
     [Inject] private NavigationManager Navigation { get; set; } = null!;
     [Inject] private TimeProvider Time { get; set; } = null!;
     [Inject] private IJSRuntime Js { get; set; } = null!;
@@ -58,6 +55,8 @@ public sealed partial class Chat : IAsyncDisposable
 
     private bool VoiceAvailable => Voice.SpeechToText.Provider != SpeechProviders.None;
     private bool SpeechAvailable => Voice.TextToSpeech.Provider != SpeechProviders.None;
+
+    private DaemonSummary? Selected => _daemons.FirstOrDefault(daemon => daemon.Name == _daemon);
 
     private string StatusText => _connection is null
         ? "Not connected"
@@ -67,24 +66,20 @@ public sealed partial class Chat : IAsyncDisposable
 
     protected override async Task OnInitializedAsync()
     {
-        Authentication.AuthenticationStateChanged += OnAuthenticationChanged;
-        _principal = (await Authentication.GetAuthenticationStateAsync()).User;
-        _remoteSignIn = _principal.HasClaim(claim => claim.Type == WebUiCookieAuthenticationHandler.DeviceCreatedClaim);
-        if (_remoteSignIn)
-            _ = CheckAccessLoopAsync();
-
+        Links.Changed += OnLinksChanged;
+        _daemons = Links.List();
         var query = QueryHelpers.ParseQuery(new Uri(Navigation.Uri).Query);
-        if (query.TryGetValue("d", out var requested) && requested.ToString() is { Length: > 0 } instance)
+        if (query.TryGetValue("d", out var requested) && requested.ToString() is { Length: > 0 } name)
         {
-            if (!Instances.Contains(instance))
+            _daemon = _daemons.FirstOrDefault(daemon => string.Equals(daemon.Name, name, StringComparison.OrdinalIgnoreCase))?.Name;
+            if (_daemon is null)
             {
-                _fatal = $"No daemon has the name '{instance}'.";
+                _fatal = $"No daemon has the name '{name}'.";
                 return;
             }
-
-            _instance = instance;
         }
 
+        _daemon ??= DefaultDaemon();
         await RefreshSessionsAsync();
         if (query.TryGetValue("s", out var session) && session.ToString() is { Length: > 0 } sessionId)
             await OpenSessionAsync(sessionId);
@@ -114,21 +109,76 @@ public sealed partial class Chat : IAsyncDisposable
         }
     }
 
-    private void OnAuthenticationChanged(Task<AuthenticationState> state)
-        => _ = InvokeAsync(async () => _principal = (await state).User);
+    // ── Daemons ──
 
-    // ── Sessions ──
+    private string? DefaultDaemon()
+        => (_daemons.FirstOrDefault(daemon => daemon.State == DaemonState.Online) ?? _daemons.FirstOrDefault())?.Name;
 
-    private async Task ChangeInstanceAsync(ChangeEventArgs args)
+    private void OnLinksChanged() => _ = InvokeAsync(UpdateDaemonsAsync);
+
+    private async Task UpdateDaemonsAsync()
     {
-        if (args.Value?.ToString() is not { } name || !Instances.Contains(name))
-            return;
+        var wasOnline = Selected?.State == DaemonState.Online;
+        var known = _daemons.Count;
+        _daemons = Links.List();
+        if (_daemons.Count > known)
+        {
+            // The join used the code.
+            _joinOpen = false;
+            _joinCode = null;
+        }
+
+        if (_daemon is null || Selected is null)
+        {
+            await SelectDaemonAsync(DefaultDaemon());
+        }
+        else if (!wasOnline && Selected.State == DaemonState.Online)
+        {
+            await RefreshSessionsAsync();
+            // Open the chat again, unless that would remove a message that the daemon perhaps did not get.
+            if (_sessionId is not null && _connection is null && _observer is null && !_state.HasUnconfirmedMessage)
+                await OpenSessionAsync(_sessionId);
+        }
+
+        StateHasChanged();
+    }
+
+    private Task ChangeDaemonAsync(ChangeEventArgs args)
+        => args.Value?.ToString() is { } name && _daemons.Any(daemon => daemon.Name == name)
+            ? SelectDaemonAsync(name)
+            : Task.CompletedTask;
+
+    private async Task SelectDaemonAsync(string? name)
+    {
         await CloseConnectionAsync();
-        _instance = name;
+        _daemon = name;
+        _confirmRemove = false;
         _sessions = [];
         ResetTranscript(sessionId: null);
         await RefreshSessionsAsync();
     }
+
+    private void OpenJoin()
+    {
+        _joinOpen = true;
+        _joinCode = JoinInfo.Fingerprint is null ? null : Enrollment.CreateCode();
+    }
+
+    private void RemoveDaemon()
+    {
+        _confirmRemove = false;
+        if (_daemon is not null)
+            Links.Remove(_daemon);
+    }
+
+    private static string Describe(DaemonState state) => state switch
+    {
+        DaemonState.Online => string.Empty,
+        DaemonState.Incompatible => " (needs an update)",
+        _ => " (offline)"
+    };
+
+    // ── Sessions ──
 
     private async Task NewChatAsync()
     {
@@ -168,27 +218,32 @@ public sealed partial class Chat : IAsyncDisposable
         => Navigation.NavigateTo(
             Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
             {
-                ["d"] = _instance == WebUiConfig.HomeInstanceName ? null : _instance,
+                ["d"] = _daemon,
                 ["s"] = _sessionId
             }),
             replace: true);
 
     private async Task RefreshSessionsAsync()
     {
-        var instance = _instance;
+        if (Selected is not { State: DaemonState.Online } daemon)
+        {
+            _listError = Selected?.Reason;
+            return;
+        }
+
         try
         {
-            var sessions = await Instances.ListSessionsAsync(instance, _lifetime.Token);
-            if (instance != _instance)
+            var sessions = await Links.ListSessionsAsync(daemon.Name, _lifetime.Token);
+            if (daemon.Name != _daemon)
                 return;
             _sessions = sessions;
             _listError = null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is ChatConnectionException or OperationCanceledException)
         {
-            Logger.LogWarning(ex, "Could not list the sessions of daemon {Instance}.", instance);
-            if (instance == _instance)
-                _listError = $"Daemon '{instance}' is unavailable.";
+            Logger.LogWarning(ex, "Could not list the sessions of daemon {Daemon}.", daemon.Name);
+            if (daemon.Name == _daemon)
+                _listError = ex.Message;
         }
     }
 
@@ -197,16 +252,20 @@ public sealed partial class Chat : IAsyncDisposable
     {
         if (_connection is not null)
             return true;
-        if (!await EnsureAccessAsync())
+        if (_daemon is not { } daemon)
+        {
+            _fatal = "No daemon is connected. Add a daemon first.";
             return false;
+        }
 
+        IChatConnection? connection = null;
         var observer = new Observer(this);
-        var connection = Instances.Connect(_instance, _principal, observer);
         _observer = observer;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             timeout.CancelAfter(OpenTimeout);
+            connection = Links.Connect(daemon, observer);
             var sessionId = await connection.OpenAsync(_sessionId, timeout.Token);
             if (!ReferenceEquals(_observer, observer))
             {
@@ -221,15 +280,17 @@ public sealed partial class Chat : IAsyncDisposable
             UpdateAddress();
             return true;
         }
-        catch (Exception ex) when (ex is HubException or HttpRequestException or OperationCanceledException
-                                       or InvalidOperationException or System.Net.WebSockets.WebSocketException)
+        catch (Exception ex) when (ex is ChatConnectionException or OperationCanceledException)
         {
-            Logger.LogWarning(ex, "Could not open a session on daemon {Instance}.", _instance);
-            await connection.DisposeAsync();
+            Logger.LogWarning(ex, "Could not open a session on daemon {Daemon}.", daemon);
+            if (connection is not null)
+                await connection.DisposeAsync();
             if (ReferenceEquals(_observer, observer))
             {
                 _observer = null;
-                _fatal = $"Could not connect to daemon '{_instance}'. {ex.Message}";
+                _fatal = ex is OperationCanceledException
+                    ? $"Daemon '{daemon}' did not open the chat in time."
+                    : $"Could not open the chat. {ex.Message}";
             }
 
             return false;
@@ -257,7 +318,7 @@ public sealed partial class Chat : IAsyncDisposable
             return false;
 
         var isNew = _sessionId is null;
-        if (!await EnsureAccessAsync() || !await TryConnectAsync() || _connection is not { } connection)
+        if (!await TryConnectAsync() || _connection is not { } connection)
         {
             StateHasChanged();
             return false;
@@ -279,7 +340,7 @@ public sealed partial class Chat : IAsyncDisposable
 
     private async Task AnswerAsync(ApprovalPrompt prompt, string key)
     {
-        if (_connection is not { } connection || _answering is not null || !await EnsureAccessAsync())
+        if (_connection is not { } connection || _answering is not null)
             return;
 
         _answering = prompt.CallId;
@@ -290,48 +351,13 @@ public sealed partial class Chat : IAsyncDisposable
             // The daemon sends a close event only for a prompt of a child run, or for a prompt that it withdraws.
             state.CompletePrompt(prompt.CallId);
         }
-        catch (Exception ex) when (ex is HubException or InvalidOperationException)
+        catch (ChatConnectionException ex)
         {
             _state.AddError($"The answer was not sent: {ex.Message}");
         }
         finally
         {
             _answering = null;
-        }
-    }
-
-    // ── Access ──
-
-    private async Task<bool> EnsureAccessAsync()
-    {
-        if (_signedOut)
-            return false;
-        if (await Access.IsValidAsync(_principal, _lifetime.Token))
-            return true;
-
-        _signedOut = true;
-        await CloseConnectionAsync();
-        _state = new ChatSessionState();
-        _sessions = [];
-        _fatal = "This browser is no longer a paired device.";
-        return false;
-    }
-
-    private async Task CheckAccessLoopAsync()
-    {
-        try
-        {
-            using var timer = new PeriodicTimer(WebUiAccess.CheckInterval, Time);
-            while (!_signedOut && await timer.WaitForNextTickAsync(_lifetime.Token))
-                await InvokeAsync(async () =>
-                {
-                    if (!await EnsureAccessAsync())
-                        StateHasChanged();
-                });
-        }
-        catch (OperationCanceledException ex) when (_lifetime.IsCancellationRequested)
-        {
-            Logger.LogDebug(ex, "The page closed.");
         }
     }
 
@@ -354,10 +380,10 @@ public sealed partial class Chat : IAsyncDisposable
     {
         if (!ReferenceEquals(source, _observer))
             return;
-        Logger.LogInformation("Daemon {Instance} dropped the chat connection: {Reason}", _instance, reason);
+        Logger.LogInformation("Daemon {Daemon} dropped the chat connection: {Reason}", _daemon, reason);
         _connection = null;
         _observer = null;
-        _fatal = $"The connection to daemon '{_instance}' closed.";
+        _fatal = $"The chat closed. {reason}";
         StateHasChanged();
     }
 
@@ -446,7 +472,7 @@ public sealed partial class Chat : IAsyncDisposable
             case SessionOutputTypes.Text:
                 _streamedText = false;
                 break;
-            case SessionOutputTypes.ToolInteraction:
+            case SessionOutputTypes.ToolInteraction when _state.Prompts.Count > 0:
                 await SpeakAsync(["An approval waits for your click."]);
                 break;
             case SessionOutputTypes.Error:
@@ -487,7 +513,7 @@ public sealed partial class Chat : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        Authentication.AuthenticationStateChanged -= OnAuthenticationChanged;
+        Links.Changed -= OnLinksChanged;
         await CloseConnectionAsync();
         await _lifetime.CancelAsync();
         _self?.Dispose();

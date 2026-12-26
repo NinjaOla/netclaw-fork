@@ -51,14 +51,13 @@ Alternatives:
 
 | Caller | Operation | Result |
 | --- | --- | --- |
-| Web server | `ListSessions(limit, offset)` | Local chat sessions only |
+| Web server | `ListSessions(limit)` | Local chat sessions only |
 | Web server | `OpenChat(chatId, sessionId?)` | Session ID |
 | Web server | `SendMessage(chatId, text)` | Admitted, rejected, or unconfirmed |
 | Web server | `Respond(chatId, callId, optionKey)` | Accepted or refused |
 | Web server | `CloseChat(chatId)` | None |
 | Daemon | `Hello(contractVersion, daemonVersion)` | Accepted, or refused with a reason |
 | Daemon | `Output(chatId, SessionOutputDto)` | None |
-| Daemon | `ChatEnded(chatId, reason)` | None |
 
 The contract types live beside `SessionOutputDto` in `Netclaw.Actors/Protocol`. No new contract project exists.
 The web server refuses a contract version that it does not know. The page then shows that the daemon needs an update.
@@ -148,15 +147,15 @@ The web server has two listeners:
 | `DaemonListen`, for example `https://0.0.0.0:5443` | `/daemon/*` only | Pinned certificate, then the code or the token |
 
 Daemons connect directly on the local network and never through the proxy, so the proxy needs no exception.
-A request for a page route on the daemon listener gets 404, and the reverse. The local port decides, not the `Host` header.
+A request for a page route on the daemon listener gets 404, and the reverse. The server marks each connection with its listener. The `Host` header has no effect on this decision.
 
 ### D7. State and owners
 
 | Component | Decision or data | Lifetime |
 | --- | --- | --- |
-| `Access` middleware (web) | Who can open the page | Call-local |
+| `PageAccess` (web) | Who can open the page | Call-local |
 | `DaemonStore` (web) | Names and token hashes | Durable file |
-| `EnrollmentCodes` (web) | Open codes and the lockout | Process-local |
+| `DaemonEnrollment` (web) | The open code and the lockout | Process-local |
 | `DaemonLinks` (web) | Live connections and open chats | Process-local |
 | `ChatSessionState` (web) | Transcript of the open page | Circuit-local |
 | `WebLinkClient` (daemon) | Identity, session filter, approval permission | Process-local |
@@ -164,7 +163,8 @@ A request for a page route on the daemon listener gets 404, and the reverse. The
 | `LlmSessionActor` (daemon) | Admission and turn | Durable journal |
 
 The web server stores no message, no approval, and no audio.
-Its settings are in `netclaw-web.json`. Environment variables with the prefix `NETCLAW_WEB_` can replace a value.
+Its page keys stay in memory, so a restart ends each open page.
+Its settings are in `netclaw-web.json`. An unknown key stops the start. Environment variables with the prefix `NETCLAW_WEB_` can replace a value.
 The `Voice` section keeps its shape and moves to that file.
 
 ### D8. One page, in one place
@@ -218,6 +218,6 @@ The proxy now authenticates, and the operator accepts the second binary.
 3. Update each daemon, and run `netclaw web join`.
 4. Revoke the browser devices and the instance device tokens of the old page.
 
-Caution: `netclaw doctor --fix` deletes unknown sections without a backup. Copy `Voice` first.
+`netclaw doctor` warns about the two old sections. The daemon ignores them, and `netclaw doctor --fix` does not delete them.
 
 Rollback: run `netclaw web leave`, install the earlier daemon, and restore the two sections. The session journal does not change.

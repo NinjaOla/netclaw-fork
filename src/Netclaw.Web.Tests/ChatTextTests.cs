@@ -1,14 +1,13 @@
 // -----------------------------------------------------------------------
-// <copyright file="WebUiTextTests.cs" company="Petabridge, LLC">
+// <copyright file="ChatTextTests.cs" company="Petabridge, LLC">
 //      Copyright (C) 2026 - 2026 Petabridge, LLC <https://petabridge.com>
 // </copyright>
 // -----------------------------------------------------------------------
-using Netclaw.Daemon.WebUi;
 using Xunit;
 
-namespace Netclaw.Daemon.Tests.WebUi;
+namespace Netclaw.Web.Tests;
 
-public sealed class WebUiTextTests
+public sealed class ChatTextTests
 {
     [Theory]
     [InlineData("<script>alert(1)</script>", "<script")]
@@ -65,19 +64,4 @@ public sealed class WebUiTextTests
         Assert.Equal("Now I run", Assert.Single(splitter.Push("```sh\nrm -rf build. Done. ")));
         Assert.Empty(splitter.Flush());
     }
-
-    [Theory]
-    [InlineData("Message admission is unconfirmed. Do not resend.", ChatSendStatus.Unconfirmed)]
-    [InlineData("Text rejected: queue closed", ChatSendStatus.Rejected)]
-    [InlineData("The daemon restarts.", ChatSendStatus.Rejected)]
-    public void Registry_and_remote_hub_messages_have_the_same_result(string message, object status)
-    {
-        Assert.Equal(status, ChatSendResult.FromRegistryMessage(message).Status);
-        Assert.Equal(status, ChatSendResult.FromRemoteMessage(
-            $"An unexpected error occurred invoking 'SendMessage' on the server. HubException: {message}").Status);
-    }
-
-    [Fact]
-    public void An_unknown_remote_failure_does_not_prove_a_rejection()
-        => Assert.Equal(ChatSendStatus.Unconfirmed, ChatSendResult.FromRemoteMessage("An unexpected error occurred.").Status);
 }
