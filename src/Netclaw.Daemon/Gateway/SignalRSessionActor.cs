@@ -6,7 +6,6 @@
 using System.Threading.Channels;
 using Akka.Actor;
 using Akka.Event;
-using Microsoft.AspNetCore.SignalR;
 using Netclaw.Actors.Channels;
 using Netclaw.Actors.Protocol;
 using Netclaw.Actors.Reminders;
@@ -26,7 +25,7 @@ namespace Netclaw.Daemon.Gateway;
 internal sealed class SignalRSessionActor : ReceiveActor, IWithUnboundedStash, IWithTimers
 {
     private readonly SessionId _sessionId;
-    private readonly IHubContext<SessionHub, ISessionHubClient> _hubContext;
+    private readonly SessionClientDirectory _clients;
     private readonly ILoggingAdapter _log;
 
     private readonly SessionPipelineHandle _handle;
@@ -42,10 +41,10 @@ internal sealed class SignalRSessionActor : ReceiveActor, IWithUnboundedStash, I
     public SignalRSessionActor(
         string entityId,
         ISessionPipeline pipeline,
-        IHubContext<SessionHub, ISessionHubClient> hubContext)
+        SessionClientDirectory clients)
     {
         _sessionId = new SessionId(entityId);
-        _hubContext = hubContext;
+        _clients = clients;
         _log = Context.GetLogger()
             .WithContext("Adapter", "signalr")
             .WithContext(NetclawLogProperties.SessionId, _sessionId.Value);
@@ -55,8 +54,8 @@ internal sealed class SignalRSessionActor : ReceiveActor, IWithUnboundedStash, I
     }
 
     public static Props CreateProps(string entityId, ISessionPipeline pipeline,
-        IHubContext<SessionHub, ISessionHubClient> hubContext)
-        => Props.Create(() => new SignalRSessionActor(entityId, pipeline, hubContext));
+        SessionClientDirectory clients)
+        => Props.Create(() => new SignalRSessionActor(entityId, pipeline, clients));
 
     private SessionPipelineOptions BuildOptions() => new()
     {
@@ -116,7 +115,11 @@ internal sealed class SignalRSessionActor : ReceiveActor, IWithUnboundedStash, I
                 Self.Tell(new StartSignalRSession(_sessionId, _channelType, msg.ConnectionId));
             });
             Receive<StartSignalRSession>(msg => { Become(Initializing); Self.Forward(msg); });
-            Receive<ShutdownSignalRSession>(_ => Context.Stop(Self));
+            Receive<ShutdownSignalRSession>(_ =>
+            {
+                Sender.Tell(new SignalRSessionStopping(Self));
+                Context.Stop(Self);
+            });
         });
         Stash.UnstashAll();
     }
@@ -169,6 +172,7 @@ internal sealed class SignalRSessionActor : ReceiveActor, IWithUnboundedStash, I
         Receive<ShutdownSignalRSession>(_ =>
         {
             _log.Debug("Shutdown requested for session {SessionId}", _sessionId.Value);
+            Sender.Tell(new SignalRSessionStopping(Self));
             RunTask(async () =>
             {
                 await _handle.DrainAsync();
@@ -261,7 +265,7 @@ internal sealed class SignalRSessionActor : ReceiveActor, IWithUnboundedStash, I
                 return;
 
             var dto = SessionOutputDtoMapper.ToDto(msg.Output);
-            await _hubContext.Clients.Client(_currentConnectionId.Value).ReceiveOutput(dto);
+            await _clients.Resolve(_currentConnectionId.Value).ReceiveOutput(dto);
         }
         catch (Exception ex)
         {
@@ -318,6 +322,9 @@ internal sealed record EnqueueSignalRInput(
 
 /// <summary>Requests graceful actor shutdown and stream cleanup.</summary>
 internal sealed record ShutdownSignalRSession(SessionId SessionId) : ISignalRSessionMessage;
+
+/// <summary>Reply to <see cref="ShutdownSignalRSession"/>. The requester watches the actor to learn when it stopped.</summary>
+internal sealed record SignalRSessionStopping(IActorRef Actor);
 
 /// <summary>
 /// Routes messages to <see cref="SignalRSessionActor"/> children by session ID.

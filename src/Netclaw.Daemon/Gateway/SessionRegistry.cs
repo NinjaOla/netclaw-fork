@@ -3,6 +3,7 @@
 //      Copyright (C) 2026 - 2026 Petabridge, LLC <https://petabridge.com>
 // </copyright>
 // -----------------------------------------------------------------------
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using Akka.Actor;
 using Akka.Hosting;
@@ -42,6 +43,11 @@ public sealed class SessionRegistry
     // session ID → channel type (retained for re-create on re-materialization)
     private readonly Dictionary<SessionId, Actors.Channels.ChannelType> _knownSessions = [];
     private readonly SemaphoreSlim _sessionMutationGate = new(1, 1);
+
+    // The child actor has a fixed name for each session. A start message that arrives while the old child
+    // stops goes to dead letters, so a new attachment waits for the entry of its session.
+    private readonly ConcurrentDictionary<SessionId, Task> _stoppingSessions = new();
+    private static readonly TimeSpan SessionStopTimeout = TimeSpan.FromSeconds(10);
 
     private readonly SessionConnectionMap _connections = new();
 
@@ -95,7 +101,7 @@ public sealed class SessionRegistry
         {
             _knownSessions.Remove(previousSessionId.Value);
             var gateway = await _gatewayProvider.GetAsync();
-            gateway.Tell(new ShutdownSignalRSession(previousSessionId.Value));
+            BeginStop(gateway, previousSessionId.Value);
         }
 
         var gw = await _gatewayProvider.GetAsync();
@@ -116,6 +122,9 @@ public sealed class SessionRegistry
     {
         var callerConnectionId = ParseConnectionId(connectionId);
         var ct = ParseChannelType(channelType);
+
+        if (!string.IsNullOrWhiteSpace(sessionId))
+            await EndPreviousAttachmentAsync(ParseSessionId(sessionId), callerConnectionId);
 
         await _sessionMutationGate.WaitAsync();
         try
@@ -157,6 +166,68 @@ public sealed class SessionRegistry
         finally
         {
             _sessionMutationGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Ends the attachment of another connection to this session, as if that connection closed. The caller then
+    /// starts a new child, so it gets the session history. This is the normal case for a page reload, where the
+    /// new page can connect before the daemon sees that the old page closed.
+    /// </summary>
+    private async Task EndPreviousAttachmentAsync(SessionId sessionId, SignalRConnectionId callerConnectionId)
+    {
+        Task? stopping;
+        await _sessionMutationGate.WaitAsync();
+        try
+        {
+            ThrowIfIngressClosed();
+            if (_knownSessions.ContainsKey(sessionId)
+                && _connections.TryGetConnectionForSession(sessionId, out var current)
+                && !current.Equals(callerConnectionId))
+            {
+                var gateway = await _gatewayProvider.GetAsync();
+                _connections.Disconnect(current);
+                _knownSessions.Remove(sessionId);
+                BeginStop(gateway, sessionId);
+            }
+
+            _stoppingSessions.TryGetValue(sessionId, out stopping);
+        }
+        finally
+        {
+            _sessionMutationGate.Release();
+        }
+
+        // Wait outside the gate, so one slow session does not block the other clients.
+        if (stopping is not null)
+            await stopping;
+    }
+
+    private void BeginStop(IActorRef gateway, SessionId sessionId)
+    {
+        var stopping = StopSessionActorAsync(gateway, sessionId);
+        _stoppingSessions[sessionId] = stopping;
+        _ = ForgetWhenStoppedAsync(sessionId, stopping);
+    }
+
+    private async Task ForgetWhenStoppedAsync(SessionId sessionId, Task stopping)
+    {
+        await stopping;
+        _stoppingSessions.TryRemove(new KeyValuePair<SessionId, Task>(sessionId, stopping));
+    }
+
+    private async Task StopSessionActorAsync(IActorRef gateway, SessionId sessionId)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(SessionStopTimeout);
+            var stopping = await gateway.Ask<SignalRSessionStopping>(new ShutdownSignalRSession(sessionId), timeout.Token);
+            // The parent learns about the stop before a watcher does, so its next message creates a new child.
+            await stopping.Actor.WatchAsync(timeout.Token);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or AskTimeoutException)
+        {
+            _logger.LogWarning(ex, "SignalR session {SessionId} did not confirm its stop in time.", sessionId.Value);
         }
     }
 
@@ -319,7 +390,7 @@ public sealed class SessionRegistry
                 try
                 {
                     var gateway = await _gatewayProvider.GetAsync();
-                    gateway.Tell(new ShutdownSignalRSession(sessionId));
+                    BeginStop(gateway, sessionId);
                 }
                 catch (Exception ex)
                 {

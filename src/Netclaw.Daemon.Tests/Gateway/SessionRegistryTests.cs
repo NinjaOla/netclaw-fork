@@ -66,7 +66,7 @@ public sealed class SessionRegistryTests(ITestOutputHelper output) : TestKit(out
     [Fact]
     public async Task EnsureSession_reuses_existing_session_when_id_is_known()
     {
-        var registry = BuildRegistry();
+        var registry = BuildRegistry(actorProvider: StoppableGateway());
         var sessionId = await registry.CreateSessionAsync("conn-1", "tui");
 
         var result = await registry.EnsureSessionAsync("conn-2", sessionId, "tui");
@@ -78,7 +78,7 @@ public sealed class SessionRegistryTests(ITestOutputHelper output) : TestKit(out
     [Fact]
     public async Task EnsureSession_creates_binding_when_id_is_unknown()
     {
-        var registry = BuildRegistry();
+        var registry = BuildRegistry(actorProvider: StoppableGateway());
         // Provide a session ID we haven't seen before
         var unknownId = "signalr/00000000000000000000000000000000";
 
@@ -91,6 +91,23 @@ public sealed class SessionRegistryTests(ITestOutputHelper output) : TestKit(out
         var result2 = await registry.EnsureSessionAsync("conn-2", unknownId, "tui");
         Assert.False(result2.Created);
         Assert.Equal(unknownId, result2.SessionId);
+    }
+
+    private RequiredGateway StoppableGateway()
+        => new(Sys.ActorOf(GenericChildPerEntityParent.CreateProps(
+            new SignalRMessageExtractor(), _ => Props.Create(() => new StoppableSession()))));
+
+    private sealed class StoppableSession : ReceiveActor
+    {
+        public StoppableSession()
+        {
+            Receive<ShutdownSignalRSession>(_ =>
+            {
+                Sender.Tell(new SignalRSessionStopping(Self));
+                Context.Stop(Self);
+            });
+            ReceiveAny(_ => { });
+        }
     }
 
     [Fact]

@@ -6,6 +6,9 @@ Source PRDs: `PRD-003`, `PRD-002`, `PRD-004`
 
 Define the data and interaction contract for an operations-first management UI.
 
+The web chat page is not part of this contract. Its contract is in the
+`web-chat` OpenSpec capability. The page uses `/`, so the console does not.
+
 ## Delivery Stack (MVP)
 
 - host: ASP.NET Core in-process with gateway runtime

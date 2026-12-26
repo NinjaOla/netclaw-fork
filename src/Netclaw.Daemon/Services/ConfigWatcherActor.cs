@@ -194,6 +194,7 @@ internal sealed class ConfigWatcherActor : ReceiveActor, IWithTimers
                     .Validate(valid.Models);
             // A webhook with no Url stops the reload, as an invalid model does.
             reason ??= NotificationsConfigValidator.Check(candidate);
+            reason ??= WebUiConfigValidator.Check(candidate);
         }
         catch (InvalidDataException ex)
         {

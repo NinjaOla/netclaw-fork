@@ -1,0 +1,22 @@
+@page "/"
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <base href="/" />
+    <title>Netclaw</title>
+    <link rel="icon" href="/webui/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/webui/app.css" />
+</head>
+<body>
+    @* No prerender: a prerender pass would attach to the session twice. *@
+    <Chat @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    @* Blazor sets the state class of this element. Its default notice needs an inline style, which the page policy blocks. *@
+    <div id="components-reconnect-modal" role="alert">
+        <span class="reconnect-wait">The connection to the daemon is lost. The page tries to connect again.</span>
+        <span class="reconnect-failed">The daemon does not answer. <a href="">Reload the page</a></span>
+    </div>
+    <script src="/webui/blazor.web.js"></script>
+</body>
+</html>

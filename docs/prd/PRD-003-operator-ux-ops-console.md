@@ -17,6 +17,11 @@ UI in mind.
 
 **MVP deliverable:** UI spec and mockups only. No implementation.
 
+**Web chat is separate.** The web chat page is in scope now. It is a chat
+client of the daemon, and it has no management screens. Its contract is in the
+`web-chat` and `voice-conversation` OpenSpec capabilities. The ops console
+stays deferred.
+
 ## Goal
 
 Define a management experience that lets an owner-operator understand system

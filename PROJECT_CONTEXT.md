@@ -60,7 +60,7 @@ vulnerabilities, our simplicity IS our security story.
 ### Key Architectural Insight
 
 Everything is just a message arriving at a session actor with context-specific
-instructions. The input source (Slack, webhook, timer, future web UI) is
+instructions. The input source (Slack, webhook, timer, web chat) is
 irrelevant — the differentiator is the instructions attached to the context.
 
 | Input Source          | Delivery Mechanism                          |
@@ -69,7 +69,7 @@ irrelevant — the differentiator is the instructions attached to the context.
 | Ambient channel alert | Slack Socket Mode (require_mention: false)  |
 | Webhook (GitHub, CI)  | HTTP via Tailscale Serve / Cloudflare Tunnel|
 | Scheduled task        | Internal timer                              |
-| Web UI (future)       | WebSocket / HTTP                            |
+| Web chat              | Blazor Server page in the daemon            |
 
 ## Try it locally
 
@@ -107,6 +107,7 @@ In scope:
 - chat-driven scheduling (agent manages its own schedule)
 - OpenRouter as primary LLM provider via Microsoft.Extensions.AI (pluggable)
 - configurable primary + fallback model
+- optional web chat page with voice mode (off by default)
 - capability self-discovery (installed tools, credentials, host info)
 - self-configuration through conversation (bot updates its own config files)
 
@@ -118,7 +119,7 @@ Out of scope (deferred):
 - sub-agent model routing (cheaper models for high-token tasks)
 - browser automation
 - delegated coding (Claude Code / OpenCode spawning)
-- web UI implementation (spec/mockup only in this phase)
+- ops console implementation (spec/mockup only in this phase)
 - formal approval gates and tool isolation/sandboxing
 - telemetry and advanced model capability abstraction layers
 - session branching/revert features
@@ -171,7 +172,7 @@ Netclaw maintains awareness of its environment:
 - Bot can update its own configuration through conversation
 - Config stored as files on disk, loaded at session/agent start
 - Session reboot needed to refresh config (cached in LLM context)
-- Future web UI reads same config files
+- The web chat page and the future ops console read the same config files
 
 ## LLM Provider Strategy
 

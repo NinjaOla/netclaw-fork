@@ -7,6 +7,8 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <UseTestRunTempRoot>true</UseTestRunTempRoot>
+    <!-- slopwatch-ignore: SW005 The fake speech server implements the experimental speech interfaces of Microsoft.Extensions.AI. -->
+    <NoWarn>$(NoWarn);MEAI001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
