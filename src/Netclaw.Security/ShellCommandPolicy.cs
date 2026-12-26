@@ -473,6 +473,10 @@ public sealed class ShellCommandPolicy
         // Self-destruction: killing the netclaw daemon
         new VerbChainDenyPattern(["netclaw", "daemon", "stop"], "Cannot stop the daemon from within a session", DenyCategory.SelfDestructive),
         new VerbChainDenyPattern(["netclaw", "daemon", "kill"], "Cannot kill the daemon from within a session", DenyCategory.SelfDestructive),
+        // The operator alone decides which web chat server can reach the daemon and with which permissions. A breached
+        // web server could otherwise ask the agent for a join that permits approvals.
+        new VerbChainDenyPattern(["netclaw", "web", "join"], "Cannot change the web chat links from within a session", DenyCategory.SelfDestructive),
+        new VerbChainDenyPattern(["netclaw", "web", "leave"], "Cannot change the web chat links from within a session", DenyCategory.SelfDestructive),
         new VerbChainDenyPattern(["systemctl", "stop", "netclaw"], "Cannot stop the netclaw service", DenyCategory.SelfDestructive),
         new VerbChainDenyPattern(["systemctl", "kill", "netclaw"], "Cannot kill the netclaw service", DenyCategory.SelfDestructive),
 
@@ -587,11 +591,20 @@ public sealed class ShellCommandPolicy
                     return false;
 
                 var tokenVerb = LegacyShellTextScan.TrimShellPunctuation(tokens[i].Value);
+                if (i == 0)
+                    tokenVerb = ProgramName(tokenVerb);
                 if (!string.Equals(tokenVerb, VerbChain[i], StringComparison.OrdinalIgnoreCase))
                     return false;
             }
 
             return true;
+        }
+
+        // SECURITY: "/usr/local/bin/netclaw" and "netclaw.exe" start the same program as "netclaw".
+        private static string ProgramName(string word)
+        {
+            var name = word[(word.LastIndexOfAny(['/', '\\']) + 1)..];
+            return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
         }
     }
 

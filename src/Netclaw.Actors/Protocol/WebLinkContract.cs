@@ -34,6 +34,18 @@ public interface IWebLinkDaemon
     Task<WebLinkResult> Respond(string chatId, string callId, string optionKey);
 
     Task CloseChat(string chatId);
+
+    /// <summary>Reads the open settings. The daemon refuses the call unless its configuration permits it.</summary>
+    Task<WebLinkConfiguration> GetConfiguration();
+
+    /// <summary>Saves all changes or none. <paramref name="revision"/> comes from <see cref="GetConfiguration"/>.</summary>
+    Task<WebLinkResult> SaveConfiguration(string revision, IReadOnlyList<WebLinkSettingChange> changes);
+
+    /// <summary>Reads the prompt files of the agent. The same permission as <see cref="GetConfiguration"/> applies.</summary>
+    Task<WebLinkPromptFiles> GetPromptFiles();
+
+    /// <summary>Replaces the text of one prompt file. The name and the revision come from <see cref="GetPromptFiles"/>.</summary>
+    Task<WebLinkResult> SavePromptFile(string name, string revision, string text);
 }
 
 /// <summary>Operations that a daemon can call on the web server.</summary>
@@ -50,7 +62,44 @@ public sealed record WebLinkEnrollRequest(string? Code, string? Name);
 /// <summary>Exactly one of the two values is present.</summary>
 public sealed record WebLinkEnrollResponse(string? Token, string? Refusal);
 
-public sealed record WebLinkHello(int ContractVersion, string DaemonVersion);
+/// <param name="ContractVersion">The value of <see cref="WebLinkContract.Version"/> in the daemon.</param>
+/// <param name="DaemonVersion">The release of the daemon.</param>
+/// <param name="AllowsConfiguration">
+/// Selects what the page shows. The daemon checks its own setting on each call. An older daemon does not send
+/// the value, which reads as false.
+/// </param>
+public sealed record WebLinkHello(int ContractVersion, string DaemonVersion, bool AllowsConfiguration);
+
+/// <summary>Either <paramref name="Refusal"/> is present, or the other values are.</summary>
+/// <param name="Revision">Identifies the content of the file. A save with an older revision is refused.</param>
+/// <param name="Schema">The open part of the JSON schema, without references.</param>
+/// <param name="Values">The open values that the file holds, as a JSON object.</param>
+/// <param name="Overridden">
+/// The colon paths that an environment variable or secrets.json supplies. A file value would have no effect.
+/// </param>
+/// <param name="StoredSecrets">
+/// The colon paths of the secrets that have a value. The daemon never sends the value. Null from an older daemon.
+/// </param>
+/// <param name="Refusal">The reason for a refused call.</param>
+public sealed record WebLinkConfiguration(
+    string? Revision, string? Schema, string? Values, IReadOnlyList<string> Overridden,
+    IReadOnlyList<string>? StoredSecrets, string? Refusal);
+
+/// <summary>One changed setting.</summary>
+/// <param name="Path">The key of each level. It is a list, because a key such as a model name can contain a dot.</param>
+/// <param name="Json">The new value as JSON. Null removes the key, so the default applies.</param>
+public sealed record WebLinkSettingChange(IReadOnlyList<string> Path, string? Json);
+
+/// <summary>The daemon selects the files and describes them, so the page names none.</summary>
+/// <param name="Files">The prompt files. Empty when the call is refused.</param>
+/// <param name="Refusal">The reason for a refused call.</param>
+public sealed record WebLinkPromptFiles(IReadOnlyList<WebLinkPromptFile> Files, string? Refusal);
+
+/// <param name="Name">The file name, for example <c>SOUL.md</c>.</param>
+/// <param name="Description">What the agent uses the file for.</param>
+/// <param name="Revision">Identifies the content. A save with an older revision is refused.</param>
+/// <param name="Text">The content. Empty when the file does not exist.</param>
+public sealed record WebLinkPromptFile(string Name, string Description, string Revision, string Text);
 
 public sealed record WebLinkSession(string SessionId, string Title, long LastActivityMs);
 

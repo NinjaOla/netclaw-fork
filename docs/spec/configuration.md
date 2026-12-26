@@ -711,22 +711,33 @@ apart.
 
 ### Web Channel
 
-The outbound link to a standalone web chat server. The server gets Operator
-authority on this daemon, so the link is off by default. The daemon needs no open
-port for the link. `netclaw web join` writes this section and the token, and
-`netclaw web leave` turns the link off. See
+The outbound links to standalone web chat servers. A server gets Operator
+authority on this daemon, so each link is off by default. The daemon needs no open
+port for a link. `netclaw web join` adds a link and its token, and
+`netclaw web leave <name>` removes them. See
 [the runbook](../runbooks/web-chat-and-voice.md).
 
 ```json
 {
   "WebChannel": {
-    "Enabled": true,
-    "Url": "https://10.0.0.5:5443",
-    "CertificateFingerprint": "<64 hexadecimal digits>",
-    "AllowApprovals": true
+    "Links": {
+      "home": {
+        "Enabled": true,
+        "Url": "https://10.0.0.5:5443",
+        "CertificateFingerprint": "<64 hexadecimal digits>",
+        "AllowApprovals": true,
+        "AllowConfiguration": false,
+        "AllowProviders": false,
+        "AllowLocalChats": false
+      }
+    }
   }
 }
 ```
+
+The key is the name of the link: 1 to 32 lowercase letters, digits, or `-`. The sender of its messages is
+`web-link/<name>`, and its chats have the ID `signalr/web-<name>/<id>`. The daemon does not start when a setting is in
+`WebChannel` without a link name.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -735,6 +746,14 @@ port for the link. `netclaw web join` writes this section and the token, and
 | `CertificateFingerprint` | string? | `null` | SHA-256 of the server certificate. The daemon accepts no other certificate. |
 | `Token` | string? | `null` | Credential of this daemon. Store it in `secrets.json`. |
 | `AllowApprovals` | bool | `false` | Permits the page to answer approval prompts of its own chats. With `false`, the daemon denies such a call at once. |
+| `AllowConfiguration` | bool | `false` | Permits the page to read and change the settings that the schema marks with `x-web-editable`. Each save restarts the daemon. It also permits the page to change `SOUL.md`, `AGENTS.md`, and `TOOLING.md`. |
+| `AllowProviders` | bool | `false` | Permits the page to add, change, and remove model providers and to set their API keys. It also needs `AllowConfiguration`. The page cannot read a stored key. |
+| `AllowLocalChats` | bool | `false` | Permits the page to list and open all local chats: those of the terminal and of the other links. With `false`, the page has only the chats that started through this link. |
+
+The annotation `x-web-editable` in `netclaw-config.v1.schema.json` opens a schema node to the page. A node inherits
+the value of its parent, and a new section is closed. The page builds its form from the schema, so a new property of
+an open section needs no page code. Close a property that holds a secret, grants authority, runs code, or names a
+network destination.
 
 ### Web Chat Server
 

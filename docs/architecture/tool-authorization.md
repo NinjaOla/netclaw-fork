@@ -1057,15 +1057,34 @@ The standalone web chat server is a separate machine, so the daemon does not tru
 [`WebLinkChats`](../../src/Netclaw.Daemon/WebLink/WebLinkChats.cs) applies it. The testable rule is in the
 `web-daemon-link` capability of the `standalone-web-chat` change. The setting is process-local configuration.
 
-- Each web message has the sender `web-link`, `Operator` classification, and `Verified` transport. The server cannot
-  select an identity or an audience. The requester check stays in `ValidateResponse`.
-- `WebChannel.AllowApprovals` is `false` by default. `WebLinkChats.Respond` then refuses each answer from the server.
-- With `false`, the daemon answers a prompt of `web-link` with `deny` at once. A prompt of another requester stays
+- Each web message has the sender `web-link/<name>`, with the name of its link in `WebChannel.Links`. It has
+  `Operator` classification and `Verified` transport. The server cannot select an identity or an audience. The
+  requester check stays in `ValidateResponse`.
+- `AllowApprovals` of a link is `false` by default. `WebLinkChats.Respond` then refuses each answer from the server.
+- With `false`, the daemon answers a prompt of the same link with `deny` at once. A prompt of another requester stays
   open for that requester. The page shows both without options.
 
 A valid example: `AllowApprovals` is `true`, and the operator selects `Once` in the page. The session gets the answer
-of `web-link` for a prompt of `web-link`. An invalid example: `AllowApprovals` is `false`, and a compromised server
+of `web-link/home` for a prompt of `web-link/home`. An invalid example: `AllowApprovals` is `false`, and a compromised server
 sends `approve_once`. The daemon refuses it, and nothing reaches the session.
+
+A daemon can have several links. `ValidateResponse` compares the sender exactly, so the link `home` with approvals
+cannot answer a prompt of the link `work` without them, also when `home` shows the chat. `WebLinkPolicy.MayOpen` gives
+a link only the chats with its name in the session ID, unless `AllowLocalChats` is `true`. This covers the operations
+of the link only. The tools of each link have Operator authority, and they can read files of other chats.
+
+The page can also change settings when `AllowConfiguration` of its link is `true`. This gives it no tool authority.
+[`OpenSettingsSchema`](../../src/Netclaw.Daemon/WebLink/OpenSettingsSchema.cs) owns the decision for each path, and
+[`WebLinkSettings`](../../src/Netclaw.Daemon/WebLink/WebLinkSettings.cs) applies it. `Tools`, `Security`, `McpServers`,
+`Daemon`, `WebChannel`, and the access lists of the channels are closed. `Providers` needs also `AllowProviders` of the link. A
+model server gives no tool authority, but it selects the tool calls, so approvals and tool permissions stay closed. A
+stored key is write-only, and a new address needs a new key. Only the host changes a link: no operation of
+the link contract does it, and hard deny refuses `netclaw web join` and `netclaw web leave` in a session. An invalid
+example: a breached server with `AllowConfiguration` sends `AllowApprovals` for its own link. The daemon refuses the
+complete save. The same setting
+opens the prompt files `SOUL.md`, `AGENTS.md`, and `TOOLING.md`. They change what the agent tries to do, but no
+authorization context reads them. The testable rule is in the
+`web-daemon-configuration` capability of the change with the same name.
 
 Prompt lifetime:
 

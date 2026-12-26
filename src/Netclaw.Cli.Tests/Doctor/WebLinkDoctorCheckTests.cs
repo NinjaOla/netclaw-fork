@@ -33,12 +33,37 @@ public sealed class WebLinkDoctorCheckTests : IDisposable
             process = new { },
             persistence = new { provider = "Sqlite" },
             telemetry = new { channels = Array.Empty<object>() },
-            connectors = new[] { new { key = "web-link", displayName = "Web", enabled = true, status = state, message = "the reason" } }
+            connectors = new[] { new { key = "web-link:home", displayName = "Web", enabled = true, status = state, message = "the reason" } }
         }));
 
         Assert.Equal(severity, result.Severity);
         Assert.Contains(text, result.Message);
         Assert.Equal(state == "auth-failed", result.Remediation?.Contains("netclaw web join") == true);
+    }
+
+    [Fact]
+    public async Task Worst_link_sets_the_severity_and_each_link_has_its_name()
+    {
+        var links = Link();
+        foreach (var (key, value) in Link())
+            links[key.Replace(":home:", ":work:", StringComparison.Ordinal)] = value;
+
+        var result = await RunAsync(links, () => FakeHttpMessageHandler.JsonResponse(new
+        {
+            build = new { version = "1", commitHash = "1", buildTimestamp = "1" },
+            process = new { },
+            persistence = new { provider = "Sqlite" },
+            telemetry = new { channels = Array.Empty<object>() },
+            connectors = new[]
+            {
+                new { key = "web-link:work", displayName = "Web", enabled = true, status = "auth-failed", message = "the reason" },
+                new { key = "web-link:home", displayName = "Web", enabled = true, status = "healthy", message = "" }
+            }
+        }));
+
+        Assert.Equal(DoctorSeverity.Error, result.Severity);
+        Assert.Contains("'home' to https://10.0.0.5:5443 is online", result.Message);
+        Assert.Contains("'work' to https://10.0.0.5:5443 stopped. the reason", result.Message);
     }
 
     [Fact]
@@ -51,9 +76,9 @@ public sealed class WebLinkDoctorCheckTests : IDisposable
     }
 
     [Theory]
-    [InlineData("WebChannel:Url", "http://10.0.0.8:8080", "WebChannel.Url")]
-    [InlineData("WebChannel:Token", "", "WebChannel.Token")]
-    [InlineData("WebChannel:AllowApprovals", "maybe", "AllowApprovals")]
+    [InlineData("WebChannel:Links:home:Url", "http://10.0.0.8:8080", "WebChannel.Links.home.Url")]
+    [InlineData("WebChannel:Links:home:Token", "", "WebChannel.Links.home.Token")]
+    [InlineData("WebChannel:Links:home:AllowApprovals", "maybe", "AllowApprovals")]
     public async Task Invalid_link_names_the_setting_and_the_command(string key, string value, string expected)
     {
         var link = Link();
@@ -76,10 +101,10 @@ public sealed class WebLinkDoctorCheckTests : IDisposable
 
     private static Dictionary<string, string?> Link() => new()
     {
-        ["WebChannel:Enabled"] = "true",
-        ["WebChannel:Url"] = "https://10.0.0.5:5443",
-        ["WebChannel:CertificateFingerprint"] = new string('A', 64),
-        ["WebChannel:Token"] = "secret"
+        ["WebChannel:Links:home:Enabled"] = "true",
+        ["WebChannel:Links:home:Url"] = "https://10.0.0.5:5443",
+        ["WebChannel:Links:home:CertificateFingerprint"] = new string('A', 64),
+        ["WebChannel:Links:home:Token"] = "secret"
     };
 
     private async Task<DoctorCheckResult> RunAsync(Dictionary<string, string?> settings, Func<HttpResponseMessage> respond)

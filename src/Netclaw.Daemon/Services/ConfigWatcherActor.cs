@@ -50,6 +50,87 @@ internal sealed record ConfigReloadBaseline(
     }
 }
 
+/// <summary>
+/// Decides if the daemon can start with a new netclaw.json. The config watcher and the settings of the web chat
+/// use it, so no save can write a file that the watcher refuses.
+/// </summary>
+internal sealed class ConfigCandidateCheck(
+    NetclawPaths paths,
+    ConfigReloadBaseline baseline,
+    IEnumerable<ILlmProviderPlugin> plugins,
+    IModelCapabilityResolver capabilities,
+    ILoggerFactory loggerFactory,
+    TimeProvider timeProvider)
+{
+    private readonly ILogger _logger = loggerFactory.CreateLogger<ConfigCandidateCheck>();
+
+    /// <summary>Returns the error text, or null when the daemon can use the content.</summary>
+    /// <param name="netclawJson">The content of netclaw.json, or null when there is no file.</param>
+    public string? Check(byte[]? netclawJson) => Check(netclawJson, secretsJson: null);
+
+    /// <param name="netclawJson">The content of netclaw.json, or null when there is no file.</param>
+    /// <param name="secretsJson">The new content of secrets.json, or null to use the file.</param>
+    public string? Check(byte[]? netclawJson, byte[]? secretsJson)
+    {
+        try
+        {
+            using var candidate = new ConfigurationManager();
+            candidate.AddInMemoryCollection(baseline.LowerPriorityConfiguration);
+            using var stream = netclawJson is null ? null : new MemoryStream(netclawJson, writable: false);
+            if (secretsJson is null)
+            {
+                candidate.AddNetclawDaemonSources(paths, stream);
+            }
+            else
+            {
+                using var secrets = new MemoryStream(secretsJson, writable: false);
+                candidate.AddNetclawDaemonSources(paths, stream, secrets);
+            }
+
+            var check = ModelConfigurationValidation.Check(candidate);
+            if (check.Error is not null)
+                return check.Error;
+            string? reason = null;
+            if (check.Valid is { } valid && valid.Validation.Status == ProviderRuntimeStatus.Valid)
+                reason = new ProviderPluginFactory(valid.Providers, plugins.ToArray(), capabilities, loggerFactory, timeProvider)
+                    .Validate(valid.Models);
+            // A webhook with no Url stops the reload, as an invalid model does.
+            reason ??= NotificationsConfigValidator.Check(candidate);
+            reason ??= WebChannelConfigValidator.Check(candidate);
+            if (reason is null)
+                BindStartupSettings(candidate);
+            return reason;
+        }
+        catch (InvalidDataException ex)
+        {
+            return DaemonConfigurationSources.DescribeLoadFailure(ex);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "The configuration check threw.");
+            return $"netclaw.json could not be checked: {FirstLine(ex.Message)}";
+        }
+    }
+
+    // Startup binds these types before the host runs. A value that does not bind would stop the daemon after the
+    // restart, and the watcher could not repair that. The binder names the setting in its exception.
+    private static void BindStartupSettings(ConfigurationManager candidate)
+    {
+        _ = SessionConfig.BindFromConfiguration(candidate.GetSection("Session"));
+        _ = candidate.GetSection("Memory").Get<MemoryConfig>();
+        _ = candidate.GetSection("Search").Get<SearchConfig>();
+        _ = candidate.GetSection("SubAgents").Get<SubAgentConfig>();
+        _ = candidate.GetSection("SkillSync").Get<SkillSyncConfig>();
+        _ = candidate.GetSection("Scheduling").Get<SchedulingConfig>();
+    }
+
+    private static string FirstLine(string message)
+    {
+        var end = message.IndexOfAny(['\r', '\n']);
+        return end < 0 ? message : message[..end];
+    }
+}
+
 /// <summary>Owns config events, debounce, validation, and restart admission for one host generation.</summary>
 internal sealed class ConfigWatcherActor : ReceiveActor, IWithTimers
 {
@@ -59,10 +140,7 @@ internal sealed class ConfigWatcherActor : ReceiveActor, IWithTimers
     private readonly ConfigReloadBaseline _baseline;
     private readonly IDaemonRestartCoordinator _restartCoordinator;
     private readonly RejectedConfigState _rejectedConfig;
-    private readonly IReadOnlyList<ILlmProviderPlugin> _plugins;
-    private readonly IModelCapabilityResolver _capabilities;
-    private readonly ILoggerFactory _loggerFactory;
-    private readonly TimeProvider _timeProvider;
+    private readonly ConfigCandidateCheck _candidateCheck;
     private readonly IHostApplicationLifetime _applicationLifetime;
     private readonly Func<string, IActorRef, IDisposable> _subscribeFileEvents;
     private readonly CancellationTokenSource _lifetimeCancellation = new();
@@ -78,10 +156,7 @@ internal sealed class ConfigWatcherActor : ReceiveActor, IWithTimers
         ConfigReloadBaseline baseline,
         IDaemonRestartCoordinator restartCoordinator,
         RejectedConfigState rejectedConfig,
-        IEnumerable<ILlmProviderPlugin> plugins,
-        IModelCapabilityResolver capabilities,
-        ILoggerFactory loggerFactory,
-        TimeProvider timeProvider,
+        ConfigCandidateCheck candidateCheck,
         IHostApplicationLifetime applicationLifetime,
         Func<string, IActorRef, IDisposable> subscribeFileEvents)
     {
@@ -89,10 +164,7 @@ internal sealed class ConfigWatcherActor : ReceiveActor, IWithTimers
         _baseline = baseline;
         _restartCoordinator = restartCoordinator;
         _rejectedConfig = rejectedConfig;
-        _plugins = plugins.ToArray();
-        _capabilities = capabilities;
-        _loggerFactory = loggerFactory;
-        _timeProvider = timeProvider;
+        _candidateCheck = candidateCheck;
         _applicationLifetime = applicationLifetime;
         _subscribeFileEvents = subscribeFileEvents;
 
@@ -183,27 +255,11 @@ internal sealed class ConfigWatcherActor : ReceiveActor, IWithTimers
         {
             var bytes = ConfigReloadBaseline.ReadNetclawJson(_paths);
             contentHash = ConfigReloadBaseline.HashNetclawJson(bytes);
-            using var candidate = new ConfigurationManager();
-            candidate.AddInMemoryCollection(_baseline.LowerPriorityConfiguration);
-            using var stream = bytes is null ? null : new MemoryStream(bytes, writable: false);
-            candidate.AddNetclawDaemonSources(_paths, stream);
-            var check = ModelConfigurationValidation.Check(candidate);
-            reason = check.Error;
-            if (check.Valid is { } valid && valid.Validation.Status == ProviderRuntimeStatus.Valid)
-                reason = new ProviderPluginFactory(valid.Providers, _plugins, _capabilities, _loggerFactory, _timeProvider)
-                    .Validate(valid.Models);
-            // A webhook with no Url stops the reload, as an invalid model does.
-            reason ??= NotificationsConfigValidator.Check(candidate);
-            reason ??= WebChannelConfigValidator.Check(candidate);
+            reason = _candidateCheck.Check(bytes);
         }
         catch (InvalidDataException ex)
         {
             reason = DaemonConfigurationSources.DescribeLoadFailure(ex);
-        }
-        catch (Exception ex)
-        {
-            _log.Debug("Config check threw: {Error}", ex);
-            reason = $"netclaw.json could not be checked: {FirstLine(ex.Message)}";
         }
 
         if (reason is not null)
@@ -248,12 +304,6 @@ internal sealed class ConfigWatcherActor : ReceiveActor, IWithTimers
         _log.Error(cause, "Config watcher failed. Stopping the daemon.");
         _applicationLifetime.StopApplication();
         Context.Stop(Self);
-    }
-
-    private static string FirstLine(string text)
-    {
-        var end = text.IndexOfAny(['\r', '\n']);
-        return end < 0 ? text : text[..end];
     }
 
     protected override void PostStop()

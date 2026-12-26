@@ -90,7 +90,7 @@ public sealed class ConfigEditorSessionTests : IDisposable
 
         Exception ex = unauthorized ? new UnauthorizedAccessException() : new IOException("write failed", errno);
 
-        Assert.Equal(unauthorized || errno is 30 or 16, ConfigFileHelper.CanReplaceLink(ex));
+        Assert.Equal(unauthorized || errno is 30 or 16, AtomicFile.CanReplaceLink(ex));
     }
 
     [Fact]

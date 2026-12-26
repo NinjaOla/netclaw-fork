@@ -11,8 +11,8 @@ namespace Netclaw.Configuration;
 /// </summary>
 public static class DaemonRuntimeStatus
 {
-    /// <summary>The <see cref="Connector.Key"/> of the link to the web chat server.</summary>
-    public const string WebLinkKey = "web-link";
+    /// <summary>The <see cref="Connector.Key"/> of the link to a web chat server.</summary>
+    public static string WebLinkKey(string linkName) => $"web-link:{linkName}";
 
     public sealed class Response : IWireType
     {

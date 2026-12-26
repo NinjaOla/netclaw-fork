@@ -85,7 +85,8 @@ go around the proxy can then also have that address.
    netclaw web join https://10.0.0.5:5443 --fingerprint <sha256>
    ```
 
-3. Enter the code, a name for the daemon, and the answer about approvals.
+3. Enter the code, a name for the daemon in the page, and a name for this web server on
+   the daemon. Then answer the questions about approvals, configuration, and local chats.
 4. Check the link:
 
    ```bash
@@ -98,8 +99,83 @@ sends the code.
 
 Caution: if you permit approvals, a person who can open the page can permit each
 tool that needs consent. If you deny them, the daemon denies such a tool call at
-once in a web chat. To change the answer, set `WebChannel.AllowApprovals` in
-`netclaw.json`.
+once in a web chat. To change the answer, set `AllowApprovals` of the link in
+`netclaw.json`, under `WebChannel.Links.<name>`.
+
+## Use several web servers
+
+One daemon can join several web servers, for example one at home and one at work.
+Run the join of each server on the daemon, and give each link its own name. Each link
+has its own permissions, and a server that is down does not affect the others.
+
+- A page shows only the chats that started in it. To show all local chats, set
+  `AllowLocalChats` of the link to `true`.
+- A page can answer only the approval prompts of its own chats.
+- A new join to the same address replaces that link and keeps its name.
+
+### Change the providers in a page
+
+Caution: a person who controls the web server can then send all chats of this daemon to
+another model server. That model can also use each tool that needs no approval.
+
+1. On the daemon, set `AllowConfiguration` and `AllowProviders` of the link to `true` in
+   `netclaw.json`, or answer `y` in the join.
+2. In the page, open **Settings**, and then **Providers**.
+3. Add a name, or change an entry. Select `ApiKey` as the auth method when you enter a key.
+4. Save. The daemon restarts.
+
+- The page shows only that a key is stored. No page can read it. A new key passes through
+  the web server while you save it.
+- A new address or type needs the key again, because the stored key must not go to another
+  server. The daemon deletes the old key.
+- A provider that a model uses cannot be removed.
+- An OAuth sign-in and `VendorOptions` need `netclaw provider` on the daemon host.
+
+A page cannot show or change the links, and the agent cannot run `netclaw web join` or
+`netclaw web leave`. To change the permissions of a link, join again on the daemon host, or
+edit `netclaw.json` there. Thus a breached web server cannot give itself a permission.
+
+Caution: the links do not separate persons who do not trust each other. Each link has
+Operator tools, and those tools can read files of other chats. Use a separate daemon
+for each such person.
+
+## Change the settings of a daemon
+
+Caution: if you permit configuration, a person who can open the page can change the
+open settings of the daemon. Each save restarts the daemon and closes its open chats.
+
+1. Permit it in the join, or set `AllowConfiguration` of the link to `true` in
+   `netclaw.json` on the daemon.
+2. Select the daemon in the page, then **Settings**.
+3. Change the values. An empty field removes the key, so the default applies.
+4. Select **Save and restart the daemon**. The page shows the saved values when the
+   daemon is online again.
+
+The daemon checks the values before it writes `netclaw.json`. If it refuses one, it
+saves nothing, and the page shows the reason. A save keeps all other keys, but it
+removes the comments of the file.
+
+The page does not show each setting. Secrets, providers, tool permissions, access
+lists, network addresses, and the link itself stay on the daemon. Change them there
+with `netclaw config`, `netclaw provider`, and `netclaw secrets`. A field is locked when an
+environment variable or `secrets.json` supplies its value.
+
+### Prompt files
+
+**Settings** also shows the prompt files of the agent. A save applies to the next
+message, without a restart.
+
+| File | Content |
+|---|---|
+| `SOUL.md` | Personality, tone, and what the agent knows about you |
+| `AGENTS.md` | Mission, workflows, and rules of this agent |
+| `TOOLING.md` | The host, its programs, and how to use them |
+
+Caution: each channel uses these files, not only the web chat. The built-in rules of
+Netclaw and the tool permissions are not in them.
+
+If `netclaw.json` has models in the old shape, with `Models.Main`, a change of the
+models is refused. Run `netclaw model set` one time to convert them.
 
 ## Reverse proxy
 
@@ -184,14 +260,14 @@ reasoning or figures. The daemon writes the reasoning only to the text log at
 
 - In the page: select the daemon, then **Remove**, and confirm. The connection
   closes at once, and the token does not work again. The daemon stops its attempts.
-- On the daemon: run `netclaw web leave`. The daemon closes the link and deletes its
+- On the daemon: run `netclaw web leave <name>`. The daemon closes the link and deletes its
   token. The page shows the daemon as offline until you remove it there.
 
-If a web server is compromised, run `netclaw web leave` on each daemon.
+If a web server is compromised, run `netclaw web leave <name>` on each daemon.
 
 ## Diagnose the link
 
-`netclaw web status`, `netclaw status`, and `netclaw doctor` show the link.
+`netclaw web status`, `netclaw status`, and `netclaw doctor` show each link by its name.
 
 | State | Meaning | Action |
 |---|---|---|
@@ -199,7 +275,7 @@ If a web server is compromised, run `netclaw web leave` on each daemon.
 | `connecting` | The first attempt runs. | Wait some seconds. |
 | `disconnected` | The connection failed. The text gives the cause. | Start the web server, or correct the network. The daemon tries again, at most 60 seconds later. |
 | `auth-failed` | The web server does not know the token. | Join again. |
-| `disabled` | The daemon has no link, or it did not apply the configuration. | Run `netclaw doctor`. |
+| `unknown` | The daemon did not answer, or it did not apply the configuration. | Run `netclaw doctor`. |
 
 The page answers 403 when the request did not come from a trusted proxy, or when
 `Host` or `Origin` is not equal to `PublicOrigin`. If the page loads but does not
@@ -218,7 +294,8 @@ An earlier build of the daemon served the page itself. `netclaw doctor` warns wh
    `netclaw daemon devices revoke <name>` removes one. Do this on each daemon,
    because the old page also used a device token for each other daemon.
 
-Your chats stay in the daemon, and the new page lists them.
+Your chats stay in the daemon. The new page lists them when `AllowLocalChats` of the
+link is `true`.
 
 ## Voice
 

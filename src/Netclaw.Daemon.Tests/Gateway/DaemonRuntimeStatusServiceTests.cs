@@ -49,7 +49,6 @@ public sealed class DaemonRuntimeStatusServiceTests : IAsyncLifetime
     private NetclawPaths CreatePaths() => new(_tempBase);
 
     [Theory]
-    [InlineData((int)WebLinkState.Disabled, null, "disabled", "healthy")]
     [InlineData((int)WebLinkState.Connecting, null, "connecting", "healthy")]
     [InlineData((int)WebLinkState.Online, null, "healthy", "healthy")]
     [InlineData((int)WebLinkState.Offline, "refused", "disconnected", "degraded")]
@@ -58,9 +57,9 @@ public sealed class DaemonRuntimeStatusServiceTests : IAsyncLifetime
     [InlineData((int)WebLinkState.Refused, "token", "auth-failed", "degraded")]
     public void Web_chat_link_shows_its_state(int state, string? reason, string status, string overall)
     {
-        var connector = DaemonRuntimeStatusService.ToConnector(new WebLinkStatus((WebLinkState)state, reason));
+        var connector = DaemonRuntimeStatusService.ToConnector("home", new WebLinkStatus((WebLinkState)state, reason));
 
-        Assert.Equal(("web-link", status, reason), (connector.Key, connector.Status, connector.Message));
+        Assert.Equal(("web-link:home", status, reason), (connector.Key, connector.Status, connector.Message));
         Assert.Equal(overall, DaemonRuntimeStatusService.ResolveOverallStatus([connector]));
     }
 
@@ -95,8 +94,8 @@ public sealed class DaemonRuntimeStatusServiceTests : IAsyncLifetime
             rejectedConfig ?? new RejectedConfigState(),
             oauthRefresh ?? CreateOAuthRefresh(paths ?? CreatePaths(), _ => throw new InvalidOperationException("no refresh expected")),
             temporaryLayout ?? ManagedTemporaryLayout.InsideSessionStorage.Instance,
-            // A disabled link never touches its sessions, so this service needs only its status.
-            new WebLinkClient(new WebChannelConfig(), null!, null!, null!, TimeProvider.System, NullLogger<WebLinkClient>.Instance),
+            // Without a link, the clients never touch the sessions.
+            new WebLinkClients(new WebChannelConfig(), null!, null!, null!, null!, null!, TimeProvider.System, NullLogger<WebLinkClient>.Instance),
             mcpClientManager,
             sqliteMemoryStore,
             memoryEmbedderHolder,
@@ -335,7 +334,7 @@ public sealed class DaemonRuntimeStatusServiceTests : IAsyncLifetime
         var status = await service.GetStatusAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(
-            new[] { "discord", "mattermost", "slack", "tui", "web-link" },
+            new[] { "discord", "mattermost", "slack", "tui" },
             status.Connectors.Select(connector => connector.Key).Order(StringComparer.Ordinal));
 
         var mattermost = status.Connectors.Single(connector => connector.Key == "mattermost");

@@ -412,7 +412,9 @@ public sealed class SignalRAdmissionTests(ITestOutputHelper output) : TestKit(ou
             _app!.Services.GetRequiredService<SessionRegistry>(),
             Host.Services.GetRequiredService<SessionClientDirectory>(),
             new SessionCatalogService(paths, TimeProvider.System, new TestSessionStorageResolver(paths), NullLogger<SessionCatalogService>.Instance),
-            new WebChannelConfig(),
+            new WebLinkSettings(paths, (_, _) => null, NullLogger<WebLinkSettings>.Instance),
+            new WebLinkPrompts(paths, NullLogger<WebLinkPrompts>.Instance),
+            new NamedWebLink("home", new WebLinkConfig()),
             (chatId, output) => outputs.Writer.WriteAsync((chatId, output), ct).AsTask(),
             NullLogger.Instance);
         var sessionId = (await chats.OpenChat("first", null)).SessionId!;

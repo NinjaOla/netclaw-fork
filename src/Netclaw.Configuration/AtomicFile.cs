@@ -58,6 +58,40 @@ public static class AtomicFile
     }
 
     /// <summary>
+    /// Runs <paramref name="write"/> on the file that a symbolic link points at, so the link stays a link.
+    /// When that file is not writable (permission denied, read-only, or busy), it runs on the link itself.
+    /// </summary>
+    public static void WriteThroughLink(string path, Action<string> write)
+    {
+        var info = new FileInfo(path);
+        var target = info.LinkTarget is null ? path : info.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? path;
+        try
+        {
+            write(target);
+        }
+        catch (Exception ex) when (target != path && CanReplaceLink(ex))
+        {
+            // The link's target cannot take a new file: another owner, a read-only file system, or
+            // a single file mounted into a container (busy). Replace the link itself, as saves did
+            // before links were followed. Any other write failure, such as a full disk, is a save
+            // error: replacing the link would detach it.
+            write(path);
+        }
+    }
+
+    // .NET on Unix puts the errno in IOException.HResult. These values are the same on Linux and macOS.
+    private const int BusyErrno = 16;
+    private const int ReadOnlyFileSystemErrno = 30;
+
+    /// <summary>
+    /// True for the write errors that mean the link's target cannot take the file: permission
+    /// denied, a read-only file system, or a busy file (a single-file bind mount).
+    /// </summary>
+    internal static bool CanReplaceLink(Exception ex)
+        => ex is UnauthorizedAccessException
+           || (ex is IOException { HResult: BusyErrno or ReadOnlyFileSystemErrno } && !OperatingSystem.IsWindows());
+
+    /// <summary>
     /// Write <paramref name="contents"/> to <paramref name="path"/> atomically.
     /// The method observes cancellation before it replaces the destination.
     /// </summary>

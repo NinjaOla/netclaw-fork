@@ -10,25 +10,29 @@
       "const": 1
     },
     "Slack": {
+      "x-web-editable": true,
       "type": "object",
       "properties": {
         "Enabled": { "type": "boolean" },
-        "SocketMode": { "type": "boolean" },
-        "DefaultChannelId": { "type": ["string", "null"] },
-        "DefaultChannelName": { "type": ["string", "null"] },
+        "SocketMode": { "x-web-editable": false, "type": "boolean" },
+        "DefaultChannelId": { "x-web-editable": false, "type": ["string", "null"] },
+        "DefaultChannelName": { "x-web-editable": false, "type": ["string", "null"] },
         "MentionOnly": { "type": "boolean" },
-        "AllowDirectMessages": { "type": "boolean" },
+        "AllowDirectMessages": { "x-web-editable": false, "type": "boolean" },
         "MentionRequiredInDm": { "type": "boolean" },
         "MentionRequiredInThreadByChannel": { "type": "object", "additionalProperties": { "type": "boolean" } },
         "AllowedChannelIds": {
+          "x-web-editable": false,
           "type": "array",
           "items": { "type": "string" }
         },
         "AllowedUserIds": {
+          "x-web-editable": false,
           "type": "array",
           "items": { "type": "string" }
         },
         "ChannelAudiences": {
+          "x-web-editable": false,
           "type": "object",
           "description": "Per-channel audience overrides. Keys are channel IDs or 'dm'. Values are 'personal', 'team', or 'public'.",
           "additionalProperties": {
@@ -40,23 +44,27 @@
       "additionalProperties": false
     },
     "Discord": {
+      "x-web-editable": true,
       "type": "object",
       "properties": {
         "Enabled": { "type": "boolean" },
-        "DefaultChannelId": { "type": ["string", "null"] },
-        "AllowDirectMessages": { "type": "boolean" },
+        "DefaultChannelId": { "x-web-editable": false, "type": ["string", "null"] },
+        "AllowDirectMessages": { "x-web-editable": false, "type": "boolean" },
         "MentionOnly": { "type": "boolean", "default": true },
         "MentionRequiredInDm": { "type": "boolean", "default": false },
         "MentionRequiredInThreadByChannel": { "type": "object", "additionalProperties": { "type": "boolean" } },
         "AllowedChannelIds": {
+          "x-web-editable": false,
           "type": "array",
           "items": { "type": "string" }
         },
         "AllowedUserIds": {
+          "x-web-editable": false,
           "type": "array",
           "items": { "type": "string" }
         },
         "ChannelAudiences": {
+          "x-web-editable": false,
           "type": "object",
           "description": "Per-channel audience overrides. Keys are channel IDs or 'dm'. Values are 'personal', 'team', or 'public'.",
           "additionalProperties": {
@@ -68,25 +76,29 @@
       "additionalProperties": false
     },
     "Mattermost": {
+      "x-web-editable": true,
       "type": "object",
       "properties": {
         "Enabled": { "type": "boolean" },
-        "ServerUrl": { "type": ["string", "null"], "format": "uri", "description": "Base URL of the Mattermost server (e.g. https://mm.example.com)." },
-        "CallbackUrl": { "type": ["string", "null"], "format": "uri", "description": "URL that Mattermost can reach for interactive button callbacks (e.g. http://netclaw-host:5199/api/mattermost/actions). When unset, approvals use the text-reply fallback." },
-        "DefaultChannelId": { "type": ["string", "null"] },
-        "AllowDirectMessages": { "type": "boolean" },
+        "ServerUrl": { "x-web-editable": false, "type": ["string", "null"], "format": "uri", "description": "Base URL of the Mattermost server (e.g. https://mm.example.com)." },
+        "CallbackUrl": { "x-web-editable": false, "type": ["string", "null"], "format": "uri", "description": "URL that Mattermost can reach for interactive button callbacks (e.g. http://netclaw-host:5199/api/mattermost/actions). When unset, approvals use the text-reply fallback." },
+        "DefaultChannelId": { "x-web-editable": false, "type": ["string", "null"] },
+        "AllowDirectMessages": { "x-web-editable": false, "type": "boolean" },
         "MentionOnly": { "type": "boolean", "default": true },
         "MentionRequiredInDm": { "type": "boolean", "default": false },
         "MentionRequiredInThreadByChannel": { "type": "object", "additionalProperties": { "type": "boolean" } },
         "AllowedChannelIds": {
+          "x-web-editable": false,
           "type": "array",
           "items": { "type": "string" }
         },
         "AllowedUserIds": {
+          "x-web-editable": false,
           "type": "array",
           "items": { "type": "string" }
         },
         "ChannelAudiences": {
+          "x-web-editable": false,
           "type": "object",
           "description": "Per-channel audience overrides. Keys are channel IDs or 'dm'. Values are 'personal', 'team', or 'public'.",
           "additionalProperties": {
@@ -98,6 +110,7 @@
       "additionalProperties": false
     },
     "Logging": {
+      "x-web-editable": true,
       "type": "object",
       "properties": {
         "LogLevel": {
@@ -136,6 +149,7 @@
     },
     "Persistence": false,
     "Session": {
+      "x-web-editable": true,
       "type": "object",
       "description": "Operator-facing session configuration.",
       "properties": {
@@ -193,74 +207,88 @@
           "description": "Hard ceiling in seconds on time without substantive output. Reset only by real streaming tokens — content-free keepalives never extend it — so a backend that heartbeats forever without producing a token is killed once this elapses. Catches a wedged stream the prefill/first-token liveness watchdog cannot, because keepalives refresh those. The value also sets the thinking cap: one model call that streams only thinking, with no answer text and no tool call, stops at three times this value."
         },
         "CompactionThreshold": {
+          "x-web-editable": false,
           "type": "number",
           "minimum": 0.1,
           "maximum": 1.0,
           "description": "Legacy root-level alias for Session.Tuning.CompactionThreshold."
         },
         "SnapshotInterval": {
+          "x-web-editable": false,
           "type": "integer",
           "minimum": 1,
           "description": "Legacy root-level alias for Session.Tuning.SnapshotInterval."
         },
         "KeepRecentToolResults": {
+          "x-web-editable": false,
           "type": "integer",
           "minimum": 0,
           "description": "Legacy root-level alias for Session.Tuning.KeepRecentToolResults."
         },
         "MaxInlineToolResultChars": {
+          "x-web-editable": false,
           "type": "integer",
           "minimum": 100,
           "description": "Legacy root-level alias for Session.Tuning.MaxInlineToolResultChars."
         },
         "DiscoveredToolRetentionTurns": {
+          "x-web-editable": false,
           "type": "integer",
           "minimum": 0,
           "description": "Legacy root-level alias for Session.Tuning.DiscoveredToolRetentionTurns."
         },
         "DiscoveredToolMaxCount": {
+          "x-web-editable": false,
           "type": "integer",
           "minimum": 0,
           "description": "Legacy root-level alias for Session.Tuning.DiscoveredToolMaxCount."
         },
         "KeepRecentMessages": {
+          "x-web-editable": false,
           "type": "integer",
           "minimum": 1,
           "description": "Legacy root-level alias for Session.Tuning.KeepRecentMessages."
         },
         "TitleGenerationInterval": {
+          "x-web-editable": false,
           "type": "integer",
           "minimum": 0,
           "description": "Legacy root-level alias for Session.Tuning.TitleGenerationInterval."
         },
         "DeterministicRetrievalEnabled": {
+          "x-web-editable": false,
           "type": "boolean",
           "description": "Legacy root-level alias for Session.Tuning.DeterministicRetrievalEnabled."
         },
         "MemoryDistillationTurnInterval": {
+          "x-web-editable": false,
           "type": "integer",
           "minimum": 0,
           "default": 5,
           "description": "Legacy root-level alias for Session.Tuning.MemoryDistillationTurnInterval."
         },
         "MinimumRecallCompositeScore": {
+          "x-web-editable": false,
           "type": ["number", "null"],
           "minimum": 0,
           "description": "Legacy root-level alias for Session.Tuning.MinimumRecallCompositeScore."
         },
         "MaxToolDescriptionChars": {
+          "x-web-editable": false,
           "type": "integer",
           "minimum": 0,
           "default": 2048,
           "description": "Legacy root-level alias for Session.Tuning.MaxToolDescriptionChars."
         },
         "MaxToolSchemaWarnChars": {
+          "x-web-editable": false,
           "type": "integer",
           "minimum": 0,
           "default": 8000,
           "description": "Legacy root-level alias for Session.Tuning.MaxToolSchemaWarnChars."
         },
         "Tuning": {
+          "x-web-editable": false,
           "type": "object",
           "description": "Internal tuning constants. Not part of the documented operator surface.",
           "properties": {
@@ -409,17 +437,21 @@
       "additionalProperties": false
     },
     "Providers": {
+      "x-web-editable": true,
+      "x-web-permission": "AllowProviders",
       "type": "object",
       "description": "LLM provider connections. Each key is a provider name that Models definitions refer to.",
       "additionalProperties": {
         "type": "object",
         "properties": {
           "Type": {
+            "x-web-destination": true,
             "type": "string",
             "default": "ollama",
             "description": "Provider type, for example ollama, openai-compatible, openrouter, openai, anthropic, deepseek, github-copilot or veniceai."
           },
           "Endpoint": {
+            "x-web-destination": true,
             "type": ["string", "null"],
             "description": "Base URL of the provider API. Leave empty to use the provider's own default."
           },
@@ -427,29 +459,38 @@
             "type": "string",
             "enum": ["None", "ApiKey", "OAuthDevice", "OAuthPkce"],
             "default": "None",
-            "description": "How Netclaw authenticates to the provider."
+            "description": "How Netclaw authenticates to the provider. Select ApiKey for a key. An OAuth method needs a sign-in with `netclaw provider`."
           },
           "ApiKey": {
+            "x-web-secret": true,
             "type": ["string", "null"],
-            "description": "Provider API key. Store it in secrets.json."
+            "description": "Provider API key. It belongs in secrets.json, encrypted."
           },
           "OAuthAccessToken": {
+            "x-web-editable": false,
+            "x-web-secret": true,
             "type": ["string", "null"],
             "description": "OAuth access token. Netclaw writes it to secrets.json when you sign in with an OAuth auth method."
           },
           "OAuthRefreshToken": {
+            "x-web-editable": false,
+            "x-web-secret": true,
             "type": ["string", "null"],
             "description": "OAuth refresh token. Netclaw writes it to secrets.json when you sign in with an OAuth auth method."
           },
           "OAuthAccountId": {
+            "x-web-editable": false,
+            "x-web-secret": true,
             "type": ["string", "null"],
             "description": "OAuth account identifier. Netclaw writes it to secrets.json when you sign in with an OAuth auth method."
           },
           "OAuthTokenExpiry": {
+            "x-web-editable": false,
             "type": ["string", "null"],
             "description": "Expiry time of the OAuth access token in ISO 8601 format. Netclaw writes it to secrets.json when you sign in with an OAuth auth method. A key in netclaw.json is retired. Run netclaw doctor --fix to move it."
           },
           "VendorOptions": {
+            "x-web-editable": false,
             "type": ["object", "null"],
             "description": "Provider-specific non-secret options, for example GitHubHost and GitHubApiBase for github-copilot.",
             "additionalProperties": true
@@ -471,6 +512,7 @@
           "additionalProperties": false
         },
         {
+          "x-web-editable": true,
           "type": "object",
           "required": ["Definitions", "Roles"],
           "properties": {
@@ -495,6 +537,7 @@
       ]
     },
     "Memory": {
+      "x-web-editable": true,
       "type": "object",
       "description": "Cross-session memory configuration.",
       "properties": {
@@ -628,6 +671,7 @@
       "additionalProperties": false
     },
     "Search": {
+      "x-web-editable": true,
       "type": "object",
       "description": "Web search backend configuration.",
       "properties": {
@@ -643,10 +687,12 @@
           "description": "Search backend identifier."
         },
         "BraveApiKey": {
+          "x-web-editable": false,
           "type": ["string", "null"],
           "description": "Brave Search API key. Required when Backend is Brave. Stored in secrets.json."
         },
         "SearXngEndpoint": {
+          "x-web-editable": false,
           "type": ["string", "null"],
           "description": "SearXNG instance base URL. Required when Backend is SearXng."
         }
@@ -654,6 +700,7 @@
       "additionalProperties": false
     },
     "SkillSync": {
+      "x-web-editable": true,
       "type": "object",
       "description": "Skill index access behavior.",
       "properties": {
@@ -758,6 +805,7 @@
       "additionalProperties": false
     },
     "SubAgents": {
+      "x-web-editable": true,
       "type": "object",
       "description": "Timeout configuration for subagent execution (seconds).",
       "properties": {
@@ -835,6 +883,7 @@
       "additionalProperties": false
     },
     "Scheduling": {
+      "x-web-editable": true,
       "type": "object",
       "description": "Scheduling and reminders subsystem configuration.",
       "properties": {
@@ -847,6 +896,7 @@
       "additionalProperties": false
     },
     "Retention": {
+      "x-web-editable": true,
       "type": "object",
       "description": "How long the daemon keeps data before a scheduled clean-up deletes it.",
       "properties": {
@@ -921,29 +971,54 @@
     },
     "WebChannel": {
       "type": "object",
-      "description": "Outbound link to a standalone web chat server. The server gets Operator authority, so the link is off by default.",
+      "description": "Outbound links to standalone web chat servers. A server gets Operator authority, so each link is off by default.",
       "properties": {
-        "Enabled": {
-          "type": "boolean",
-          "default": false,
-          "description": "Connect to the web chat server."
-        },
-        "Url": {
-          "type": ["string", "null"],
-          "description": "HTTPS URL of the daemon listener of the web server, without a path."
-        },
-        "CertificateFingerprint": {
-          "type": ["string", "null"],
-          "description": "SHA-256 fingerprint of the web server certificate, as 64 hexadecimal digits."
-        },
-        "Token": {
-          "type": ["string", "null"],
-          "description": "Credential of this daemon. Stored in secrets.json."
-        },
-        "AllowApprovals": {
-          "type": "boolean",
-          "default": false,
-          "description": "Permit the web chat to answer approval prompts of its own chats."
+        "Links": {
+          "type": "object",
+          "description": "The links by name. A name has 1 to 32 lowercase letters, digits, or '-'.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "Enabled": {
+                "type": "boolean",
+                "default": false,
+                "description": "Connect to the web chat server."
+              },
+              "Url": {
+                "type": ["string", "null"],
+                "description": "HTTPS URL of the daemon listener of the web server, without a path."
+              },
+              "CertificateFingerprint": {
+                "type": ["string", "null"],
+                "description": "SHA-256 fingerprint of the web server certificate, as 64 hexadecimal digits."
+              },
+              "Token": {
+                "type": ["string", "null"],
+                "description": "Credential of this daemon. Stored in secrets.json."
+              },
+              "AllowApprovals": {
+                "type": "boolean",
+                "default": false,
+                "description": "Permit the web chat to answer approval prompts of its own chats."
+              },
+              "AllowConfiguration": {
+                "type": "boolean",
+                "default": false,
+                "description": "Permit the web chat to read and change the settings that this schema marks with x-web-editable."
+              },
+              "AllowProviders": {
+                "type": "boolean",
+                "default": false,
+                "description": "Permit the web chat to change the model providers and to set their API keys. It also needs AllowConfiguration."
+              },
+              "AllowLocalChats": {
+                "type": "boolean",
+                "default": false,
+                "description": "Permit the web chat to list and open all local chats, also those of the terminal and of other links."
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false

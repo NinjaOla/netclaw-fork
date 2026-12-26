@@ -22,19 +22,20 @@ internal sealed class WebLinkChats(
     SessionRegistry registry,
     SessionClientDirectory directory,
     SessionCatalogService catalog,
-    WebChannelConfig config,
+    WebLinkSettings settings,
+    WebLinkPrompts prompts,
+    NamedWebLink link,
     Func<string, SessionOutputDto, Task> sendOutput,
     ILogger logger) : IWebLinkDaemon, IAsyncDisposable
 {
-    internal const string ApprovalsOffNotice =
-        "This daemon does not accept approvals from the web chat. Set WebChannel.AllowApprovals to true to permit them.";
-
     private const string UnconfirmedPrefix = "Message admission is unconfirmed";
     private const string PersistencePrefix = "session-";
     private const int PageSize = 100;
     private const int MaxPages = 5;
 
-    private static readonly ClaimsPrincipal Principal = WebLinkPolicy.CreatePrincipal();
+    private readonly ClaimsPrincipal _principal = WebLinkPolicy.CreatePrincipal(link.Name);
+    private readonly string _approvalsOffNotice =
+        $"This daemon does not accept approvals from this web chat. Set {link.Setting(nameof(WebLinkConfig.AllowApprovals))} to true to permit them.";
 
     private readonly ConcurrentDictionary<string, Chat> _chats = new(StringComparer.Ordinal);
     private volatile bool _closed;
@@ -47,7 +48,7 @@ internal sealed class WebLinkChats(
         for (var page = 0; page < MaxPages && rows.Count < limit; page++)
         {
             var entries = catalog.ListRecent(PageSize, page * PageSize);
-            rows.AddRange(entries.Where(entry => WebLinkPolicy.IsLocalChannel(entry.Channel)).Select(ToSession));
+            rows.AddRange(entries.Where(entry => WebLinkPolicy.MayOpen(link, ToSessionId(entry), entry.Channel)).Select(ToSession));
             if (entries.Count < PageSize)
                 break;
         }
@@ -58,9 +59,9 @@ internal sealed class WebLinkChats(
     public async Task<WebLinkOpenResult> OpenChat(string chatId, string? sessionId)
     {
         if (string.IsNullOrWhiteSpace(sessionId))
-            sessionId = null;
-        if (sessionId is not null && !WebLinkPolicy.MayOpen(sessionId, catalog.FindChannel(PersistencePrefix + sessionId)))
-            return new WebLinkOpenResult(null, "This session is not a local chat session.");
+            sessionId = WebLinkPolicy.NewSessionId(link.Name);
+        else if (!WebLinkPolicy.MayOpen(link, sessionId, catalog.FindChannel(PersistencePrefix + sessionId)))
+            return new WebLinkOpenResult(null, $"This web chat cannot open that session. To permit all local chats, set {link.Setting(nameof(WebLinkConfig.AllowLocalChats))} to true.");
 
         var chat = new Chat(this, chatId);
         if (_closed || !_chats.TryAdd(chatId, chat))
@@ -70,7 +71,7 @@ internal sealed class WebLinkChats(
         try
         {
             var ensured = await registry.EnsureSessionAsync(
-                chat.ConnectionId, sessionId, ChannelType.Tui.ToWireValue(), Principal);
+                chat.ConnectionId, sessionId, ChannelType.Tui.ToWireValue(), _principal);
             chat.SessionId = ensured.SessionId;
         }
         catch (HubException ex)
@@ -99,7 +100,7 @@ internal sealed class WebLinkChats(
 
         try
         {
-            await registry.SendMessageAsync(chat.ConnectionId, sessionId, text, Principal);
+            await registry.SendMessageAsync(chat.ConnectionId, sessionId, text, _principal);
             return WebLinkResult.Accepted;
         }
         catch (HubException ex)
@@ -115,14 +116,14 @@ internal sealed class WebLinkChats(
     public async Task<WebLinkResult> Respond(string chatId, string callId, string optionKey)
     {
         // Security gate: the page hides the options, but only this check stops a web server that sends an answer.
-        if (!config.AllowApprovals)
-            return WebLinkResult.Refused(ApprovalsOffNotice);
+        if (!link.Config.AllowApprovals)
+            return WebLinkResult.Refused(_approvalsOffNotice);
         if (!TryGetOpen(chatId, out var chat, out var sessionId))
             return WebLinkResult.Refused("This chat is not open.");
 
         try
         {
-            await registry.RespondToInteractionAsync(chat.ConnectionId, sessionId, callId, optionKey, Principal);
+            await registry.RespondToInteractionAsync(chat.ConnectionId, sessionId, callId, optionKey, _principal);
             return WebLinkResult.Accepted;
         }
         catch (HubException ex)
@@ -132,6 +133,16 @@ internal sealed class WebLinkChats(
     }
 
     public Task CloseChat(string chatId) => EndAsync(chatId);
+
+    public Task<WebLinkConfiguration> GetConfiguration() => Task.FromResult(settings.Read(link));
+
+    public Task<WebLinkResult> SaveConfiguration(string revision, IReadOnlyList<WebLinkSettingChange> changes)
+        => Task.FromResult(settings.Save(link, revision, changes));
+
+    public Task<WebLinkPromptFiles> GetPromptFiles() => Task.FromResult(prompts.Read(link));
+
+    public Task<WebLinkResult> SavePromptFile(string name, string revision, string text)
+        => Task.FromResult(prompts.Save(link, name, revision, text));
 
     public async ValueTask DisposeAsync()
     {
@@ -166,7 +177,7 @@ internal sealed class WebLinkChats(
             return;
         }
 
-        var action = WebLinkPolicy.DecidePrompt(config.AllowApprovals, output.RequesterSenderId);
+        var action = WebLinkPolicy.DecidePrompt(link, output.RequesterSenderId);
         if (action == WebLinkPromptAction.Offer)
         {
             await sendOutput(chat.Id, output);
@@ -176,18 +187,21 @@ internal sealed class WebLinkChats(
         // Deny first. A page that cannot be reached must not keep the call open.
         if (action == WebLinkPromptAction.Deny && output.CallId is { } callId)
         {
-            logger.LogInformation("Denied tool call {CallId} of a web chat, because WebChannel.AllowApprovals is false.", callId);
+            logger.LogInformation("Denied tool call {CallId} of the web chat link {Link}, because its AllowApprovals is false.", callId, link.Name);
             await registry.RespondToInteractionAsync(
-                chat.ConnectionId, output.SessionId, callId, ApprovalOptionKeys.Deny, Principal);
+                chat.ConnectionId, output.SessionId, callId, ApprovalOptionKeys.Deny, _principal);
         }
 
-        await sendOutput(chat.Id, output with { InteractionOptions = [], InteractionNotes = ApprovalsOffNotice });
+        await sendOutput(chat.Id, output with { InteractionOptions = [], InteractionNotes = _approvalsOffNotice });
     }
 
-    private static WebLinkSession ToSession(SessionCatalogEntry entry) => new(
-        entry.PersistenceId.StartsWith(PersistencePrefix, StringComparison.Ordinal)
+    private static string ToSessionId(SessionCatalogEntry entry)
+        => entry.PersistenceId.StartsWith(PersistencePrefix, StringComparison.Ordinal)
             ? entry.PersistenceId[PersistencePrefix.Length..]
-            : entry.PersistenceId,
+            : entry.PersistenceId;
+
+    private static WebLinkSession ToSession(SessionCatalogEntry entry) => new(
+        ToSessionId(entry),
         string.IsNullOrWhiteSpace(entry.Title) ? "Untitled chat" : entry.Title,
         entry.LastActivity);
 

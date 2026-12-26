@@ -1,0 +1,149 @@
+@using System.Text.Json.Nodes
+@* Shows one schema node and all nodes below it. It must not name a Netclaw setting: the daemon sends the schema. *@
+@switch (SettingsDraft.Kind(Schema))
+{
+    case SettingKind.Group:
+        <fieldset class="setting-group">
+            <legend>@Title</legend>
+            @if (Description is not null)
+            {
+                <p class="muted">@Description</p>
+            }
+            @foreach (var (name, node) in (JsonObject)Schema["properties"]!)
+            {
+                <SettingsField @key="name" Draft="Draft" Schema="(JsonObject)node!" Path="[.. Path, name]" Title="@SettingsDraft.Label(name)" Changed="Changed" />
+            }
+        </fieldset>
+        break;
+    case SettingKind.Entries:
+        <fieldset class="setting-group">
+            <legend>@Title</legend>
+            @if (Description is not null)
+            {
+                <p class="muted">@Description</p>
+            }
+            @foreach (var name in Draft.Entries(Path))
+            {
+                <div class="setting-entry" @key="name">
+                    <SettingsField Draft="Draft" Schema="EntrySchema" Path="[.. Path, name]" Title="@name" Changed="Changed" />
+                    <button type="button" class="link danger" aria-label="@($"Remove {name}")" @onclick="() => RemoveAsync(name)">Remove</button>
+                </div>
+            }
+            <div class="setting-add">
+                <input aria-label="@($"New name in {Title}")" placeholder="New name" @bind="_newName" />
+                <button type="button" @onclick="AddAsync">Add</button>
+            </div>
+            @if (_addError is not null)
+            {
+                <p class="error-note" role="alert">@_addError</p>
+            }
+        </fieldset>
+        break;
+    default:
+        <div class="setting">
+            <label for="@Id">@Title</label>
+            @switch (SettingsDraft.Kind(Schema))
+            {
+                case SettingKind.Choice:
+                    <select id="@Id" disabled="@Overridden" value="@Text" @onchange="SetAsync">
+                        <option value="">@DefaultText</option>
+                        @foreach (var option in ((JsonArray)Schema["enum"]!).Where(option => option is not null))
+                        {
+                            <option value="@option!.ToString()">@option.ToString()</option>
+                        }
+                    </select>
+                    break;
+                case SettingKind.Toggle:
+                    <select id="@Id" disabled="@Overridden" value="@Text" @onchange="SetAsync">
+                        <option value="">@DefaultText</option>
+                        <option value="true">On</option>
+                        <option value="false">Off</option>
+                    </select>
+                    break;
+                case SettingKind.Secret:
+                    <input id="@Id" type="password" autocomplete="new-password" disabled="@Overridden" value="@Text" @onchange="SetAsync"
+                           placeholder="@(Draft.IsSecretStored(Path) ? "Stored. Enter a new value to replace it." : "Not set")" />
+                    break;
+                case SettingKind.Lines:
+                    <textarea id="@Id" rows="3" disabled="@Overridden" placeholder="One entry on each line" value="@Text" @onchange="SetAsync"></textarea>
+                    break;
+                case SettingKind.Whole:
+                case SettingKind.Number:
+                    <input id="@Id" inputmode="decimal" autocomplete="off" disabled="@Overridden" placeholder="@DefaultText" value="@Text" @onchange="SetAsync" />
+                    break;
+                default:
+                    <input id="@Id" autocomplete="off" disabled="@Overridden" placeholder="@DefaultText" value="@Text" @onchange="SetAsync" />
+                    break;
+            }
+            @if (Overridden)
+            {
+                <p class="notes">An environment variable or secrets.json on the daemon supplies this value.</p>
+            }
+            @if (Hint is not null)
+            {
+                <p class="muted">@Hint</p>
+            }
+        </div>
+        break;
+}
+
+@code {
+    private string? _newName;
+    private string? _addError;
+
+    [Parameter, EditorRequired] public SettingsDraft Draft { get; set; } = null!;
+    [Parameter, EditorRequired] public JsonObject Schema { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<string> Path { get; set; } = null!;
+    [Parameter, EditorRequired] public string Title { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback Changed { get; set; }
+
+    private string Id => "setting-" + string.Join('-', Path);
+    private string Text => Draft.Text(Path);
+    private bool Overridden => Draft.IsOverridden(Path);
+    private JsonObject EntrySchema => (JsonObject)Schema["additionalProperties"]!;
+    private string? Description => Schema["description"]?.ToString();
+
+    private string DefaultText => SettingsDraft.Default(Schema) switch
+    {
+        null => "Default",
+        "true" => "Default (On)",
+        "false" => "Default (Off)",
+        { } value => $"Default ({value})"
+    };
+
+    private string? Hint
+    {
+        get
+        {
+            var limits = (Schema["minimum"]?.ToString(), Schema["maximum"]?.ToString()) switch
+            {
+                ({ } low, { } high) => $"From {low} to {high}.",
+                ({ } low, null) => $"{low} or more.",
+                (null, { } high) => $"{high} or less.",
+                _ => null
+            };
+            var hint = string.Join(' ', new[] { Description, limits }.Where(part => part is not null));
+            return hint.Length == 0 ? null : hint;
+        }
+    }
+
+    private Task SetAsync(ChangeEventArgs args)
+    {
+        Draft.Set(Path, Schema, args.Value?.ToString());
+        return Changed.InvokeAsync();
+    }
+
+    private Task AddAsync()
+    {
+        _addError = Draft.Add(Path, _newName);
+        if (_addError is null)
+            _newName = null;
+        return Changed.InvokeAsync();
+    }
+
+    private Task RemoveAsync(string name)
+    {
+        Draft.Remove([.. Path, name]);
+        return Changed.InvokeAsync();
+    }
+}

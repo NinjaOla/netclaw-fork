@@ -12,19 +12,53 @@ The user must do the join, because the command asks for a one-time code:
    and the code. The code is valid for 10 minutes.
 2. The user runs the command in a terminal on the daemon host:
    `netclaw web join <https-url> --fingerprint <sha256>`
-3. The command asks for the code, a name, and if the page can answer approvals.
+3. The command asks for the code, a name for the daemon, a name for this link, if the
+   page can answer approvals, if it can change settings, and if it shows all local chats.
 
 A running daemon applies the change. Do not edit the `WebChannel` keys to make a
 join, because the web server must issue the token.
 
-`netclaw web status` shows the link. `netclaw web leave` closes the link and
-deletes the token.
+`netclaw web status` shows each link. `netclaw web leave <name>` closes one link and
+deletes its token.
+
+A daemon can have several links, one for each web server. They are in `netclaw.json`
+under `WebChannel.Links.<name>`. A new join adds a link. A join to the same address
+replaces its link.
 
 ### Approvals
 
-`WebChannel.AllowApprovals` in `netclaw.json` is false by default. A web chat then
+`AllowApprovals` of a link is false by default. A web chat then
 denies each tool call that needs consent, without a prompt. Do not turn it on
 unless the user asks for it.
+
+### Settings of the daemon
+
+`AllowConfiguration` of a link is false by default. With `true`, the
+user can change open settings of this daemon under "Settings" in the page. Do not
+turn it on unless the user asks for it. Each save restarts the daemon.
+
+"Settings" also shows `SOUL.md`, `AGENTS.md`, and `TOOLING.md`. A save of one of these
+applies to the next turn, without a restart.
+
+The page does not show secrets, providers, tool permissions, access lists, network
+addresses, or the `WebChannel` keys. The user must change those on the daemon host.
+
+### Providers
+
+`AllowProviders` of a link is false by default. With it and `AllowConfiguration`, the user
+can change providers and set API keys under "Settings". The page cannot read a stored key,
+and a new address needs the key again. Do not turn it on unless the user asks for it.
+
+### Change a link
+
+Only the user can change a link, on the daemon host. Hard deny refuses `netclaw web join`
+and `netclaw web leave` in a session. Give the user the command to run in a terminal.
+
+### Chats
+
+A page shows only the chats that started through its link. With `AllowLocalChats` of
+the link, it shows all local chats, also those of the terminal and of other links. Do
+not turn it on unless the user asks for it.
 
 ### Settings of the web server
 
@@ -60,14 +94,18 @@ approval prompt. The user must click the answer.
 
 ### Diagnose
 
-`netclaw status` shows the link as the connector `web-link`.
+`netclaw status` shows each link as the connector `web-link:<name>`.
 
 | Symptom | Cause |
 |---|---|
-| `web-link` is `auth-failed` | The daemon was removed in the page. Join again, or run `netclaw web leave`. |
+| `web-link` is `auth-failed` | The daemon was removed in the page. Join again, or run `netclaw web leave <name>`. |
 | `web-link` is `disconnected` | The web server is down or not reachable. The daemon tries again by itself. |
 | The reason names another certificate fingerprint | The server has a new certificate, or another host answers. Check this with the user before a new join. |
-| A tool is denied in a web chat with no prompt | `WebChannel.AllowApprovals` is false. |
+| A tool is denied in a web chat with no prompt | `AllowApprovals` of the link is false. |
+| The page shows no settings of a daemon | `AllowConfiguration` of the link is false, or the daemon needs an update. |
+| The page does not show a chat of the terminal or of another page | `AllowLocalChats` of the link is false. |
+| An error names `WebChannel.Links.<name>` | The link has the shape of an earlier build. The user removes `WebChannel` from `netclaw.json` and `secrets.json`, and joins again. |
+| The page locks a setting | An environment variable or `secrets.json` supplies the value. |
 | The page returns 403 | The request did not come from a trusted proxy, or `Host` is not equal to `PublicOrigin`. |
 | The page loads but does not become active | The proxy does not forward WebSocket upgrades. |
 | `netclaw doctor` warns about `WebUi` or `Voice` | These sections of an earlier build have no effect. Copy `Voice` to `netclaw-web.json`, then remove both. |

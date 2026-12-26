@@ -60,10 +60,14 @@ public sealed class ConfigWatcherActorTests(ITestOutputHelper output) : TestKit(
 
     private IActorRef CreateActor(string? loadedHash) => CreateActor(loadedHash, (_, _) => _subscription);
 
-    private IActorRef CreateActor(string? loadedHash, Func<string, IActorRef, IDisposable> subscribe) =>
-        Sys.ActorOf(Props.Create(() => new ConfigWatcherActor(
-            Paths, new ConfigReloadBaseline(loadedHash, new Dictionary<string, string?>()), _restart, _rejected,
-            _plugins, new FakeCapabilityResolver(null), NullLoggerFactory.Instance, TimeProvider.System, _lifetime, subscribe)));
+    private IActorRef CreateActor(string? loadedHash, Func<string, IActorRef, IDisposable> subscribe)
+    {
+        var baseline = new ConfigReloadBaseline(loadedHash, new Dictionary<string, string?>());
+        var check = new ConfigCandidateCheck(
+            Paths, baseline, _plugins, new FakeCapabilityResolver(null), NullLoggerFactory.Instance, TimeProvider.System);
+        return Sys.ActorOf(Props.Create(() => new ConfigWatcherActor(
+            Paths, baseline, _restart, _rejected, check, _lifetime, subscribe)));
+    }
 
     private Task SettleAsync(IActorRef actor)
         => actor.Ask<ActorIdentity>(new Identify(1), Deadline, TestContext.Current.CancellationToken);
@@ -125,8 +129,13 @@ public sealed class ConfigWatcherActorTests(ITestOutputHelper output) : TestKit(
         { "webhook_url_from_secrets", "{ \"Notifications\": { \"Webhooks\": { \"ops\": { \"Format\": \"Slack\" } } } }",
             "{ \"Notifications\": { \"Webhooks\": { \"ops\": { \"Url\": \"https://hooks.example.test/x\" } } } }",
             WatcherChangeTypes.Changed, "netclaw.json", null, null },
-        { "web_link_without_tls", "{ \"WebChannel\": { \"Enabled\": true, \"Url\": \"http://10.0.0.5:5443\" } }",
-            null, WatcherChangeTypes.Changed, "netclaw.json", null, "WebChannel.Url" }
+        // Startup binds these types, so a value that does not bind would stop the daemon after the restart.
+        { "time_that_does_not_bind", "{ \"Session\": { \"IdleTimeout\": \"soon\" } }",
+            null, WatcherChangeTypes.Changed, "netclaw.json", null, "Session:IdleTimeout" },
+        { "time_that_binds", "{ \"Session\": { \"IdleTimeout\": \"02:00:00\" } }",
+            null, WatcherChangeTypes.Changed, "netclaw.json", null, null },
+        { "web_link_without_tls", "{ \"WebChannel\": { \"Links\": { \"home\": { \"Enabled\": true, \"Url\": \"http://10.0.0.5:5443\" } } } }",
+            null, WatcherChangeTypes.Changed, "netclaw.json", null, "WebChannel.Links.home.Url" }
     };
 
     [Theory]

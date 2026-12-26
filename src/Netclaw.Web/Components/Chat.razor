@@ -17,6 +17,7 @@
                 <button class="link" @onclick="OpenJoin">Add a daemon</button>
                 @if (_daemon is not null)
                 {
+                    <button class="link" aria-pressed="@(_settingsOpen ? "true" : "false")" @onclick="ToggleSettings">Settings</button>
                     <button class="link" @onclick="() => _confirmRemove = !_confirmRemove">Remove</button>
                 }
             </div>
@@ -37,7 +38,7 @@
             @foreach (var session in _sessions)
             {
                 <button @key="session.SessionId" class="session @(session.SessionId == _sessionId ? "active" : null)"
-                        title="@session.LastActivity.ToString("u")" @onclick="() => OpenSessionAsync(session.SessionId)">@session.Title</button>
+                        title="@session.LastActivity.ToString("u")" @onclick="() => ShowSessionAsync(session.SessionId)">@session.Title</button>
             }
         </nav>
     </aside>
@@ -48,12 +49,21 @@
     <main>
         <header>
             <button class="menu" aria-label="Show the chat list" @onclick="() => _sidebarOpen = !_sidebarOpen">&#9776;</button>
-            <h1>@(_state.Title ?? "New chat")</h1>
-            <span class="status" role="status">@StatusText</span>
-            <button class="details-toggle" aria-pressed="@(_showDetails ? "true" : "false")" title="Show reasoning, tool calls, and model figures"
+            <h1>@(ShowSettings ? $"Settings of {_daemon}" : _state.Title ?? "New chat")</h1>
+            @if (ShowSettings)
+            {
+                <button class="details-toggle" @onclick="ToggleSettings">Back to the chat</button>
+            }
+            <span class="status" role="status" hidden="@ShowSettings">@StatusText</span>
+            <button class="details-toggle" hidden="@ShowSettings" aria-pressed="@(_showDetails ? "true" : "false")" title="Show reasoning, tool calls, and model figures"
                     @onclick="() => _showDetails = !_showDetails">Details</button>
         </header>
-        <div class="transcript" @ref="_transcript">
+        @if (ShowSettings)
+        {
+            <div class="settings-scroll"><div class="column"><SettingsPanel @key="_daemon" Daemon="Selected!" /></div></div>
+        }
+        @* The script holds these two elements, so the settings hide them and do not remove them. *@
+        <div class="transcript" hidden="@ShowSettings" @ref="_transcript">
             <div class="column">
                 @if (_joinOpen)
                 {
@@ -113,7 +123,7 @@
                 }
             </div>
         </div>
-        <div class="column">
+        <div class="column" hidden="@ShowSettings">
             @if (_fatal is not null)
             {
                 <div class="banner" role="alert">@_fatal

@@ -13,7 +13,6 @@ namespace Netclaw.Daemon.WebLink;
 
 internal enum WebLinkState
 {
-    Disabled,
     Connecting,
     Online,
 
@@ -27,26 +26,50 @@ internal enum WebLinkState
 internal sealed record WebLinkStatus(WebLinkState State, string? Reason);
 
 /// <summary>
-/// Keeps one outbound connection to the web chat server. The daemon needs no open port, because the server
-/// sends its calls over this connection.
+/// Runs one <see cref="WebLinkClient"/> for each enabled link. The clients share only the session services and the
+/// owners of the settings and the prompt files, so a link that is down or refused does not affect the others.
 /// </summary>
-internal sealed class WebLinkClient(
+internal sealed class WebLinkClients(
     WebChannelConfig config,
     SessionRegistry registry,
     SessionClientDirectory directory,
     SessionCatalogService catalog,
+    WebLinkSettings settings,
+    WebLinkPrompts prompts,
     TimeProvider timeProvider,
     ILogger<WebLinkClient> logger) : BackgroundService
 {
-    private volatile WebLinkStatus _status = new(config.Enabled ? WebLinkState.Connecting : WebLinkState.Disabled, null);
+    public IReadOnlyList<WebLinkClient> Links { get; } = config.EnabledLinks()
+        .Select(link => new WebLinkClient(link, registry, directory, catalog, settings, prompts, timeProvider, logger))
+        .ToList();
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+        => Task.WhenAll(Links.Select(link => link.RunAsync(stoppingToken)));
+}
+
+/// <summary>
+/// Keeps one outbound connection to a web chat server. The daemon needs no open port, because the server
+/// sends its calls over this connection.
+/// </summary>
+internal sealed class WebLinkClient(
+    NamedWebLink link,
+    SessionRegistry registry,
+    SessionClientDirectory directory,
+    SessionCatalogService catalog,
+    WebLinkSettings settings,
+    WebLinkPrompts prompts,
+    TimeProvider timeProvider,
+    ILogger logger)
+{
+    private volatile WebLinkStatus _status = new(WebLinkState.Connecting, null);
+
+    public string Name => link.Name;
 
     public WebLinkStatus Status => _status;
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    /// <summary>Ends when the daemon stops, or when the web server refuses the token.</summary>
+    public async Task RunAsync(CancellationToken stoppingToken)
     {
-        if (!config.Enabled)
-            return;
-
         var failures = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -64,7 +87,7 @@ internal sealed class WebLinkClient(
             {
                 const string reason = "The web server refused the token of this daemon. Run `netclaw web join`.";
                 _status = new WebLinkStatus(WebLinkState.Refused, reason);
-                logger.LogError("Web chat link stopped: {Reason}", reason);
+                logger.LogError("Web chat link {Link} stopped: {Reason}", link.Name, reason);
                 return;
             }
             catch (Exception ex)
@@ -76,7 +99,7 @@ internal sealed class WebLinkClient(
             var delay = WebLinkBackoff.Next(failures, Random.Shared.NextDouble());
             _status = new WebLinkStatus(WebLinkState.Offline, attempt.Failure);
             logger.LogWarning(
-                "Web chat link to {Url} is down: {Reason}. The next attempt starts in {Delay}.", config.Url, attempt.Failure, delay);
+                "Web chat link {Link} to {Url} is down: {Reason}. The next attempt starts in {Delay}.", link.Name, link.Config.Url, attempt.Failure, delay);
             try
             {
                 await Task.Delay(delay, timeProvider, stoppingToken);
@@ -93,7 +116,7 @@ internal sealed class WebLinkClient(
         await using var connection = Build(attempt);
         // The connection closes its chats before it is disposed, so no session keeps a client that is gone.
         await using var chats = new WebLinkChats(
-            registry, directory, catalog, config,
+            registry, directory, catalog, settings, prompts, link,
             (chatId, output) => connection.SendAsync(nameof(IWebLinkServer.Output), chatId, output, cancellationToken),
             logger);
         Register(connection, chats);
@@ -108,7 +131,7 @@ internal sealed class WebLinkClient(
         await connection.StartAsync(cancellationToken);
         var accepted = await connection.InvokeAsync<WebLinkResult>(
             nameof(IWebLinkServer.Hello),
-            new WebLinkHello(WebLinkContract.Version, BuildInfo.Version),
+            new WebLinkHello(WebLinkContract.Version, BuildInfo.Version, link.Config.AllowConfiguration),
             cancellationToken);
         if (accepted.Status != WebLinkStatuses.Accepted)
         {
@@ -118,7 +141,7 @@ internal sealed class WebLinkClient(
 
         attempt.WasOnline = true;
         _status = new WebLinkStatus(WebLinkState.Online, null);
-        logger.LogInformation("Web chat link to {Url} is online.", config.Url);
+        logger.LogInformation("Web chat link {Link} to {Url} is online.", link.Name, link.Config.Url);
         var error = await closed.Task.WaitAsync(cancellationToken);
         attempt.Failure = error?.Message ?? "The web server closed the connection.";
     }
@@ -132,17 +155,22 @@ internal sealed class WebLinkClient(
         connection.On<string, string, WebLinkResult>(nameof(IWebLinkDaemon.SendMessage), chats.SendMessage);
         connection.On<string, string, string, WebLinkResult>(nameof(IWebLinkDaemon.Respond), chats.Respond);
         connection.On<string>(nameof(IWebLinkDaemon.CloseChat), chats.CloseChat);
+        connection.On<WebLinkConfiguration>(nameof(IWebLinkDaemon.GetConfiguration), chats.GetConfiguration);
+        connection.On<string, IReadOnlyList<WebLinkSettingChange>, WebLinkResult>(
+            nameof(IWebLinkDaemon.SaveConfiguration), chats.SaveConfiguration);
+        connection.On<WebLinkPromptFiles>(nameof(IWebLinkDaemon.GetPromptFiles), chats.GetPromptFiles);
+        connection.On<string, string, string, WebLinkResult>(nameof(IWebLinkDaemon.SavePromptFile), chats.SavePromptFile);
     }
 
     private HubConnection Build(Attempt attempt)
     {
-        var url = new Uri(new Uri(config.Url!), WebLinkContract.HubPath);
-        var pin = WebLinkTls.Pin(config.CertificateFingerprint!, reason =>
+        var url = new Uri(new Uri(link.Config.Url!), WebLinkContract.HubPath);
+        var pin = WebLinkTls.Pin(link.Config.CertificateFingerprint!, reason =>
             attempt.Failure = $"{reason} If the web server has a new certificate, run `netclaw web join`.");
         return new HubConnectionBuilder()
             .WithUrl(url, options =>
             {
-                options.AccessTokenProvider = () => Task.FromResult<string?>(config.Token!.Value);
+                options.AccessTokenProvider = () => Task.FromResult<string?>(link.Config.Token!.Value);
                 options.HttpMessageHandlerFactory = _ => WebLinkTls.CreateHandler(pin);
                 options.WebSocketConfiguration = socket =>
                 {

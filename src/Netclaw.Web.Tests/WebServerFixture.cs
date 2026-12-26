@@ -71,9 +71,10 @@ internal sealed class WebServerFixture : IAsyncDisposable
         return (await response.Content.ReadFromJsonAsync<WebLinkEnrollResponse>(Ct))!.Token!;
     }
 
-    public async Task<FakeDaemon> ConnectAsync(string token, int version = WebLinkContract.Version)
+    public async Task<FakeDaemon> ConnectAsync(
+        string token, int version = WebLinkContract.Version, WebLinkConfiguration? configuration = null)
     {
-        var daemon = new FakeDaemon(new Uri(DaemonUrl, WebLinkContract.HubPath), token);
+        var daemon = new FakeDaemon(new Uri(DaemonUrl, WebLinkContract.HubPath), token) { Configuration = configuration };
         _daemons.Add(daemon);
         await daemon.StartAsync(version, Ct);
         return daemon;
@@ -147,12 +148,27 @@ internal sealed class FakeDaemon : IAsyncDisposable
         _connection.On<string, string, string, WebLinkResult>(
             nameof(IWebLinkDaemon.Respond), (_, call, key) => Task.FromResult(WebLinkResult.Refused($"{call}/{key}")));
         _connection.On<string>(nameof(IWebLinkDaemon.CloseChat), chat => Closed.Writer.TryWrite(chat));
+        _connection.On<WebLinkConfiguration>(nameof(IWebLinkDaemon.GetConfiguration), () => Task.FromResult(
+            Configuration ?? new WebLinkConfiguration(null, null, null, [], null, "configuration is off")));
+        _connection.On<string, IReadOnlyList<WebLinkSettingChange>, WebLinkResult>(
+            nameof(IWebLinkDaemon.SaveConfiguration), (revision, changes) =>
+            {
+                Saves.Writer.TryWrite((revision, changes));
+                return SendResult.Task;
+            });
+        _connection.On<WebLinkPromptFiles>(nameof(IWebLinkDaemon.GetPromptFiles), () => Task.FromResult(
+            new WebLinkPromptFiles([new WebLinkPromptFile("NEW.md", "about", "r1", "old")], null)));
+        _connection.On<string, string, string, WebLinkResult>(nameof(IWebLinkDaemon.SavePromptFile),
+            (name, revision, text) => Task.FromResult(WebLinkResult.Refused($"{name}/{revision}/{text}")));
     }
 
     public WebLinkResult Accepted { get; private set; } = null!;
     public Task ConnectionClosed => _closed.Task;
     public IReadOnlyList<WebLinkSession> Sessions { get; set; } = [];
     public TaskCompletionSource<WebLinkResult> SendResult { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public WebLinkConfiguration? Configuration { get; init; }
+    public Channel<(string Revision, IReadOnlyList<WebLinkSettingChange> Changes)> Saves { get; } =
+        Channel.CreateUnbounded<(string, IReadOnlyList<WebLinkSettingChange>)>();
     public Channel<string> Opened { get; } = Channel.CreateUnbounded<string>();
     public Channel<string> Messages { get; } = Channel.CreateUnbounded<string>();
     public Channel<string> Closed { get; } = Channel.CreateUnbounded<string>();
@@ -160,7 +176,7 @@ internal sealed class FakeDaemon : IAsyncDisposable
     public async Task StartAsync(int version, CancellationToken ct)
     {
         await _connection.StartAsync(ct);
-        Accepted = await _connection.InvokeAsync<WebLinkResult>(nameof(IWebLinkServer.Hello), new WebLinkHello(version, "test"), ct);
+        Accepted = await _connection.InvokeAsync<WebLinkResult>(nameof(IWebLinkServer.Hello), new WebLinkHello(version, "test", Configuration is not null), ct);
     }
 
     public Task OutputAsync(string chatId, SessionOutputDto output, CancellationToken ct)

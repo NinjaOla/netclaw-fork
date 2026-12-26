@@ -24,6 +24,14 @@ public static class DaemonConfigurationSources
     /// </summary>
     public static IConfigurationBuilder AddNetclawDaemonSources(
         this IConfigurationBuilder builder, NetclawPaths paths, Stream? netclawJson)
+        => AddOverlays(AddCaptured(builder, paths, netclawJson), paths);
+
+    /// <summary>The same sources, with captured content also for secrets.json. A check uses it before a save.</summary>
+    public static IConfigurationBuilder AddNetclawDaemonSources(
+        this IConfigurationBuilder builder, NetclawPaths paths, Stream? netclawJson, Stream secretsJson)
+        => AddCaptured(builder, paths, netclawJson).AddJsonStream(secretsJson).AddEnvironmentVariables("NETCLAW_");
+
+    private static IConfigurationBuilder AddCaptured(IConfigurationBuilder builder, NetclawPaths paths, Stream? netclawJson)
     {
         if (netclawJson is not null)
         {
@@ -37,7 +45,7 @@ public static class DaemonConfigurationSources
             }
         }
 
-        return AddOverlays(builder, paths);
+        return builder;
     }
 
     private static IConfigurationBuilder AddOverlays(IConfigurationBuilder builder, NetclawPaths paths) =>

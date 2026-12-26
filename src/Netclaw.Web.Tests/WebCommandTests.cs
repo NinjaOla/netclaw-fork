@@ -38,22 +38,27 @@ public sealed class WebCommandTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("y", true)]
-    [InlineData("", false)]
-    public async Task Join_saves_a_link_that_the_daemon_accepts(string answer, bool allowApprovals)
+    [InlineData("home\ny\nn\n", "home", true, false, false)]
+    [InlineData("\n\nyes\n", "web", false, true, false)]
+    [InlineData("\n\ny\n\ny\n", "web", false, true, false, true)]
+    [InlineData("\n\n\ny", "web", false, false, true)]
+    [InlineData("\n\n\n", "web", false, false, false)]
+    public async Task Join_saves_a_link_that_the_daemon_accepts(
+        string answers, string linkName, bool allowApprovals, bool allowConfiguration, bool allowLocalChats, bool allowProviders = false)
     {
         // A different letter case in the file must not give a second key, which would stop the daemon.
         await File.WriteAllTextAsync(
-            _paths.NetclawConfigPath, """{ "configVersion": 1, "webchannel": { "url": "https://old" }, "Session": { "MaxTurns": 7 } }""", Ct);
+            _paths.NetclawConfigPath, """{ "configVersion": 1, "webchannel": { "links": { } }, "Session": { "MaxTurns": 7 } }""", Ct);
 
-        var result = await JoinAsync($"{_server.CreateCode().Value.ToLowerInvariant()}\nhomelab\n{answer}\n");
+        var result = await JoinAsync($"{_server.CreateCode().Value.ToLowerInvariant()}\nhomelab\n{answers}\n");
 
         Assert.Equal((0, ""), (result.ExitCode, result.Error));
         var configuration = ReadAsDaemon();
         Assert.Null(WebChannelConfigValidator.Check(configuration));
-        var link = WebChannelConfigValidator.Bind(configuration);
-        Assert.True(link.Enabled);
-        Assert.Equal(allowApprovals, link.AllowApprovals);
+        var (name, link) = Assert.Single(WebChannelConfigValidator.Bind(configuration).EnabledLinks());
+        Assert.Equal(linkName, name);
+        Assert.Equal((allowApprovals, allowConfiguration, allowLocalChats), (link.AllowApprovals, link.AllowConfiguration, link.AllowLocalChats));
+        Assert.Equal(allowProviders, link.AllowProviders);
         Assert.Equal(Url, link.Url);
         Assert.Equal("7", configuration["Session:MaxTurns"]);
 
@@ -100,14 +105,18 @@ public sealed class WebCommandTests : IAsyncLifetime
     [InlineData("WRNG-CODE", "homelab", "", "wrong, expired, or already used")]
     [InlineData(null, "bad name", "", "refused the name")]
     [InlineData(null, "taken", "", "already has a daemon")]
-    [InlineData(null, "homelab", "maybe", "Answer y or n")]
+    [InlineData(null, "homelab", "Work", "not a valid name")]
+    [InlineData(null, "homelab", "\nmaybe", "Answer y or n")]
+    [InlineData(null, "homelab", "\ny\nmaybe", "Answer y or n")]
+    [InlineData(null, "homelab", "\ny\ny\nmaybe", "Answer y or n")]
+    [InlineData(null, "homelab", "\ny\ny\ny\nmaybe", "Answer y or n")]
     [InlineData("", "homelab", "", "code is required")]
-    public async Task Refused_join_saves_nothing(string? code, string name, string approvals, string reason)
+    public async Task Refused_join_saves_nothing(string? code, string name, string answers, string reason)
     {
         await _server.JoinAsync("taken");
         var valid = _server.CreateCode().Value;
 
-        var result = await JoinAsync($"{code ?? valid}\n{name}\n{approvals}\n");
+        var result = await JoinAsync($"{code ?? valid}\n{name}\n{answers}\n");
 
         Assert.Equal(1, result.ExitCode);
         Assert.Contains(reason, result.Error);
@@ -115,7 +124,7 @@ public sealed class WebCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Leave_disables_the_link_and_deletes_only_its_token()
+    public async Task Leave_removes_the_link_and_its_token()
     {
         await JoinAsync($"{_server.CreateCode().Value}\nhomelab\n\n");
         ConfigurationHasToken(expected: true);
@@ -125,7 +134,57 @@ public sealed class WebCommandTests : IAsyncLifetime
         Assert.Equal((0, ""), (result.ExitCode, result.Error));
         ConfigurationHasToken(expected: false);
         Assert.Null(WebChannelConfigValidator.Check(ReadAsDaemon()));
-        Assert.False(WebChannelConfigValidator.Bind(ReadAsDaemon()).Enabled);
+        Assert.Empty(WebChannelConfigValidator.Bind(ReadAsDaemon()).Links);
+    }
+
+    [Fact]
+    public async Task Second_server_gets_its_own_link_and_leave_removes_only_one()
+    {
+        await using var other = new WebServerFixture();
+        await other.StartAsync();
+        var otherUrl = other.DaemonUrl.GetLeftPart(UriPartial.Authority);
+        await JoinAsync($"{_server.CreateCode().Value}\nhomelab\n\ny\n\n\n");
+
+        // The name of another server is refused before the code is used.
+        var code = other.CreateCode().Value;
+        var refused = await RunAsync($"{code}\nhomelab\nweb\n\n\n\n", "web", "join", otherUrl, "--fingerprint", other.Fingerprint);
+        Assert.Equal(1, refused.ExitCode);
+        Assert.Contains(Url, refused.Error);
+        Assert.DoesNotContain("Permit", refused.Output);
+        var joined = await RunAsync($"{code}\nhomelab\n\n\n\n\n", "web", "join", otherUrl, "--fingerprint", other.Fingerprint);
+        Assert.Equal((0, ""), (joined.ExitCode, joined.Error));
+        Assert.Null(WebChannelConfigValidator.Check(ReadAsDaemon()));
+        Assert.Equal([("web", Url, true), ("web-2", otherUrl, false)], Links());
+
+        // A new join to a known server replaces its link and keeps the name.
+        await JoinAsync($"{_server.CreateCode().Value}\nhomelab-new\n\n\n\n\n");
+        Assert.Equal([("web", Url, false), ("web-2", otherUrl, false)], Links());
+
+        var unclear = await RunAsync("", "web", "leave");
+        Assert.Equal(1, unclear.ExitCode);
+        Assert.Contains("web, web-2", unclear.Error);
+        Assert.Equal(1, (await RunAsync("", "web", "leave", "other")).ExitCode);
+        Assert.Equal(2, Links().Count);
+
+        Assert.Equal(0, (await RunAsync("", "web", "leave", "web")).ExitCode);
+        Assert.Equal([("web-2", otherUrl, false)], Links());
+        Assert.Null(WebChannelConfigValidator.Check(ReadAsDaemon()));
+        ConfigurationHasToken(expected: true);
+
+        List<(string, string?, bool)> Links() => WebChannelConfigValidator.Bind(ReadAsDaemon()).EnabledLinks()
+            .Select(link => (link.Name, link.Config.Url, link.Config.AllowApprovals)).ToList();
+    }
+
+    [Fact]
+    public async Task Join_stops_before_the_code_when_a_link_has_no_name()
+    {
+        await File.WriteAllTextAsync(_paths.NetclawConfigPath, """{ "configVersion": 1, "WebChannel": { "Url": "https://10.0.0.5" } }""", Ct);
+
+        var result = await JoinAsync("");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("WebChannel.Links.<name>", result.Error);
+        Assert.DoesNotContain("Join code", result.Output);
     }
 
     [Fact]
@@ -183,7 +242,7 @@ public sealed class WebCommandTests : IAsyncLifetime
     private IConfigurationRoot ReadAsDaemon() => new ConfigurationBuilder().AddNetclawDaemonSources(_paths).Build();
 
     private void ConfigurationHasToken(bool expected)
-        => Assert.Equal(expected, !WebChannelConfigValidator.Bind(ReadAsDaemon()).Token.IsNullOrEmpty());
+        => Assert.Equal(expected, WebChannelConfigValidator.Bind(ReadAsDaemon()).Links.Values.Any(link => !link.Token.IsNullOrEmpty()));
 
     private void AssertNothingSaved()
     {
@@ -199,7 +258,7 @@ public sealed class WebCommandTests : IAsyncLifetime
         Telemetry = new DaemonRuntimeStatus.Telemetry { Channels = [] },
         Connectors =
         [
-            new DaemonRuntimeStatus.Connector { Key = DaemonRuntimeStatus.WebLinkKey, DisplayName = "Web", Enabled = true, Status = state, Message = reason }
+            new DaemonRuntimeStatus.Connector { Key = DaemonRuntimeStatus.WebLinkKey("web"), DisplayName = "Web", Enabled = true, Status = state, Message = reason }
         ]
     };
 

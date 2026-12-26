@@ -13,8 +13,8 @@ using Netclaw.Configuration;
 namespace Netclaw.Cli.Daemon;
 
 /// <summary>
-/// Handles <c>netclaw web</c>: joins this daemon to a standalone web chat server, leaves it, and shows the
-/// link. Join and leave change only the files; the config watcher of a running daemon applies them.
+/// Handles <c>netclaw web</c>: joins this daemon to standalone web chat servers, leaves one, and shows the
+/// links. Join and leave change only the files; the config watcher of a running daemon applies them.
 /// </summary>
 internal static class WebCommand
 {
@@ -32,8 +32,8 @@ internal static class WebCommand
         {
             case "join":
                 return await JoinAsync(cli, args, cancellationToken);
-            case "leave" when args.Length == 2:
-                return Leave(cli);
+            case "leave" when args.Length is 2 or 3:
+                return Leave(cli, args.Length == 3 ? args[2] : null);
             case "status" when args.Length == 2:
                 return await StatusAsync(cli, readDaemonStatus, cancellationToken);
             default:
@@ -48,8 +48,8 @@ internal static class WebCommand
         output.WriteLine();
         output.WriteLine("Subcommands:");
         output.WriteLine("  join <https-url> --fingerprint <sha256>  Join this daemon to a web chat server");
-        output.WriteLine("  leave                                    Close the link and delete its token");
-        output.WriteLine("  status                                   Show the link to the web chat server");
+        output.WriteLine("  leave [name]                             Close a link and delete its token");
+        output.WriteLine("  status                                   Show the links to the web chat servers");
         output.WriteLine();
         output.WriteLine("To join, select \"Add a daemon\" in the web chat page. The page shows the complete");
         output.WriteLine("command and a one-time code. The command asks for the code.");
@@ -70,6 +70,11 @@ internal static class WebCommand
 
         // Read the file before the code is used, so a file that cannot be changed does not waste it.
         var config = ConfigFileHelper.LoadJsonDict(cli.Paths.NetclawConfigPath);
+        var before = ReadEffective(cli.Paths);
+        if (WebChannelConfigValidator.Check(before) is { } broken)
+            return Fail(cli, $"The present web chat links are not valid. {broken}");
+        var links = WebChannelConfigValidator.Bind(before).EnabledLinks();
+        var address = url.GetLeftPart(UriPartial.Authority);
 
         cli.Output.Write("Join code (XXXX-XXXX): ");
         var code = await ReadAsync(cli, cancellationToken);
@@ -81,20 +86,43 @@ internal static class WebCommand
         if (name.Length == 0)
             name = Environment.MachineName;
 
+        var defaultLinkName = DefaultLinkName(links, address);
+        cli.Output.Write($"Name of this web server on the daemon, for example home or work [{defaultLinkName}]: ");
+        var linkName = await ReadAsync(cli, cancellationToken);
+        if (linkName.Length == 0)
+            linkName = defaultLinkName;
+        if (!WebChannelConfigValidator.IsLinkName(linkName))
+            return Fail(cli, $"'{linkName}' is not a valid name. {WebChannelConfigValidator.NameRule}");
+        if (links.FirstOrDefault(link => link.Name == linkName) is { } used && !IsSameServer(used, address))
+            return Fail(cli, $"The link '{linkName}' goes to {used.Config.Url}. Use a different name, or run `netclaw web leave {linkName}` first. The code is still valid.");
+
         cli.Output.WriteLine("The page can also answer approval prompts. A person who can open the page, or who");
         cli.Output.WriteLine("controls the web server, can then permit tools on this host.");
         cli.Output.Write("Permit approvals from the page? [y/N]: ");
-        bool allowApprovals;
-        switch ((await ReadAsync(cli, cancellationToken)).ToLowerInvariant())
+        if (await ReadConsentAsync(cli, cancellationToken) is not { } allowApprovals)
+            return Fail(cli, "Answer y or n.");
+
+        cli.Output.WriteLine("The page can also change settings of this daemon, for example its models and limits, and");
+        cli.Output.WriteLine("the prompt files of the agent. It cannot read secrets or change tool permissions or this link.");
+        cli.Output.Write("Permit configuration from the page? [y/N]: ");
+        if (await ReadConsentAsync(cli, cancellationToken) is not { } allowConfiguration)
+            return Fail(cli, "Answer y or n.");
+
+        cli.Output.WriteLine("The page shows the chats that start in it. It can also show all other local chats of this");
+        cli.Output.WriteLine("daemon, for example those of the terminal and of other web servers.");
+        cli.Output.Write("Show all local chats in the page? [y/N]: ");
+        if (await ReadConsentAsync(cli, cancellationToken) is not { } allowLocalChats)
+            return Fail(cli, "Answer y or n.");
+
+        var allowProviders = false;
+        if (allowConfiguration)
         {
-            case "y" or "yes":
-                allowApprovals = true;
-                break;
-            case "" or "n" or "no":
-                allowApprovals = false;
-                break;
-            default:
+            cli.Output.WriteLine("The configuration page can also change the model providers and set their API keys. It cannot");
+            cli.Output.WriteLine("read a stored key. A person who controls the web server can then send your chats to another model.");
+            cli.Output.Write("Permit provider changes from the page? [y/N]: ");
+            if (await ReadConsentAsync(cli, cancellationToken) is not { } providers)
                 return Fail(cli, "Answer y or n.");
+            allowProviders = providers;
         }
 
         var token = await EnrollAsync(cli, url, fingerprint, new WebLinkEnrollRequest(code, name), cancellationToken);
@@ -104,23 +132,29 @@ internal static class WebCommand
         // The daemon reloads after a change of netclaw.json, so the token must be in place first.
         ConfigFileHelper.UpdateSecretsFile(cli.Paths, (secrets, _) =>
         {
-            Set(Section(secrets), nameof(WebChannelConfig.Token), token);
+            Set(LinkSection(secrets, linkName), nameof(WebLinkConfig.Token), token);
             return true;
         }, cancellationToken: cancellationToken);
-        var section = Section(config);
-        Set(section, nameof(WebChannelConfig.Enabled), true);
-        Set(section, nameof(WebChannelConfig.Url), url.GetLeftPart(UriPartial.Authority));
-        Set(section, nameof(WebChannelConfig.CertificateFingerprint), fingerprint);
-        Set(section, nameof(WebChannelConfig.AllowApprovals), allowApprovals);
+        var section = LinkSection(config, linkName);
+        Set(section, nameof(WebLinkConfig.Enabled), true);
+        Set(section, nameof(WebLinkConfig.Url), address);
+        Set(section, nameof(WebLinkConfig.CertificateFingerprint), fingerprint);
+        Set(section, nameof(WebLinkConfig.AllowApprovals), allowApprovals);
+        Set(section, nameof(WebLinkConfig.AllowConfiguration), allowConfiguration);
+        Set(section, nameof(WebLinkConfig.AllowProviders), allowProviders);
+        Set(section, nameof(WebLinkConfig.AllowLocalChats), allowLocalChats);
         ConfigFileHelper.WriteConfigFile(cli.Paths.NetclawConfigPath, config);
 
         if (WebChannelConfigValidator.Check(ReadEffective(cli.Paths)) is { } problem)
             return Fail(cli, $"The daemon does not accept the saved link. {problem}");
 
         cli.Output.WriteLine();
-        cli.Output.WriteLine($"Joined {url.GetLeftPart(UriPartial.Authority)} as '{name}'.");
-        cli.Output.WriteLine($"Approvals from the page: {(allowApprovals ? "permitted" : "denied")}");
-        cli.Output.WriteLine($"{ConfigFileHelper.DaemonAppliesChange} Run `netclaw web status` to see the link.");
+        cli.Output.WriteLine($"Joined {address} as '{name}'. The link has the name '{linkName}'.");
+        cli.Output.WriteLine($"Approvals from the page: {Describe(allowApprovals)}");
+        cli.Output.WriteLine($"Configuration from the page: {Describe(allowConfiguration)}");
+        cli.Output.WriteLine($"Provider changes from the page: {Describe(allowProviders)}");
+        cli.Output.WriteLine($"All local chats in the page: {Describe(allowLocalChats)}");
+        cli.Output.WriteLine($"{ConfigFileHelper.DaemonAppliesChange} Run `netclaw web status` to see the links.");
         WarnAboutEnvironment(cli);
         return 0;
     }
@@ -180,35 +214,46 @@ internal static class WebCommand
         return null;
     }
 
-    private static int Leave(CliContext cli)
+    private static int Leave(CliContext cli, string? name)
     {
         var config = ConfigFileHelper.LoadJsonDict(cli.Paths.NetclawConfigPath);
-        var hasLink = ConfigFileHelper.GetSectionOrNull(config, ConfigFileHelper.ResolveName(config.Keys, WebChannelConfig.SectionName)) is not null;
-        if (hasLink)
+        // A token can remain without a link when an earlier leave stopped in the middle.
+        var names = LinkNames(config)
+            .Union(LinkNames(ConfigFileHelper.LoadJsonDict(cli.Paths.SecretsPath, readOnly: true)), StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        if (names.Count == 0 && name is null)
         {
-            // Disable first. An enabled link without a token would stop the next start of the daemon.
-            Set(Section(config), nameof(WebChannelConfig.Enabled), false);
-            ConfigFileHelper.WriteConfigFile(cli.Paths.NetclawConfigPath, config);
-        }
-
-        var hadToken = File.Exists(cli.Paths.SecretsPath) && ConfigFileHelper.UpdateSecretsFile(cli.Paths, (secrets, _) =>
-        {
-            var section = Section(secrets);
-            var removed = section.Remove(ConfigFileHelper.ResolveName(section.Keys, nameof(WebChannelConfig.Token)));
-            if (section.Count == 0)
-                secrets.Remove(ConfigFileHelper.ResolveName(secrets.Keys, WebChannelConfig.SectionName));
-            return (removed, removed);
-        });
-
-        if (!hasLink && !hadToken)
             cli.Output.WriteLine("This daemon has no link to a web chat server.");
-        else
-        {
-            cli.Output.WriteLine($"The link is off, and its token is deleted. {ConfigFileHelper.DaemonAppliesChange}");
-            cli.Output.WriteLine("The web chat page still lists this daemon. Select \"Remove\" there to delete the entry.");
+            return FailIfStillOn(cli, name);
         }
 
-        if (!WebChannelConfigValidator.Bind(ReadEffective(cli.Paths)).Enabled)
+        if (name is null && names.Count > 1)
+            return Fail(cli, $"This daemon has several links: {string.Join(", ", names)}. Run `netclaw web leave <name>`.");
+        name ??= names[0];
+        if (!names.Contains(name, StringComparer.OrdinalIgnoreCase))
+            return Fail(cli, $"This daemon has no link '{name}'. Its links: {(names.Count == 0 ? "none" : string.Join(", ", names))}.");
+
+        // Remove the link first. An enabled link without a token would stop the next start of the daemon.
+        if (RemoveLink(config, name))
+            ConfigFileHelper.WriteConfigFile(cli.Paths.NetclawConfigPath, config);
+        if (File.Exists(cli.Paths.SecretsPath))
+            ConfigFileHelper.UpdateSecretsFile(cli.Paths, (secrets, _) => RemoveLink(secrets, name));
+
+        cli.Output.WriteLine($"The link '{name}' is off, and its token is deleted. {ConfigFileHelper.DaemonAppliesChange}");
+        cli.Output.WriteLine("The web chat page still lists this daemon. Select \"Remove\" there to delete the entry.");
+        return FailIfStillOn(cli, name);
+    }
+
+    /// <param name="cli">The command context.</param>
+    /// <param name="name">The link that must be off, or null for each link.</param>
+    private static int FailIfStillOn(CliContext cli, string? name)
+    {
+        var configuration = ReadEffective(cli.Paths);
+        if (WebChannelConfigValidator.Check(configuration) is { } problem)
+            return Fail(cli, $"The remaining web chat links are not valid. {problem}");
+        if (!WebChannelConfigValidator.Bind(configuration).EnabledLinks()
+                .Any(link => name is null || string.Equals(link.Name, name, StringComparison.OrdinalIgnoreCase)))
             return 0;
 
         WarnAboutEnvironment(cli);
@@ -221,44 +266,106 @@ internal static class WebCommand
         CancellationToken cancellationToken)
     {
         var configuration = ReadEffective(cli.Paths);
-        var config = WebChannelConfigValidator.Bind(configuration);
-        if (!config.Enabled)
+        if (WebChannelConfigValidator.Check(configuration) is { } problem)
+            return Fail(cli, problem);
+        var links = WebChannelConfigValidator.Bind(configuration).EnabledLinks();
+        if (links.Count == 0)
         {
             cli.Output.WriteLine("This daemon has no link to a web chat server. To join one, select \"Add a daemon\" in the web chat page.");
             return 0;
         }
 
-        cli.Output.WriteLine($"server:      {config.Url}");
-        cli.Output.WriteLine($"fingerprint: {config.CertificateFingerprint}");
-        cli.Output.WriteLine($"approvals:   {(config.AllowApprovals ? "permitted" : "denied")}");
-        if (WebChannelConfigValidator.Check(configuration) is { } problem)
-            return Fail(cli, problem);
-
-        DaemonRuntimeStatus.Response? status;
+        DaemonRuntimeStatus.Response? status = null;
+        string? failure = null;
         try
         {
             status = await readDaemonStatus(cancellationToken);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            cli.Output.WriteLine("link:        unknown");
-            return Fail(cli, $"The daemon did not answer: {ex.Message}");
+            failure = $"The daemon did not answer: {ex.Message}";
         }
 
-        var link = status?.Connectors.Find(connector => connector.Key == DaemonRuntimeStatus.WebLinkKey);
-        cli.Output.WriteLine($"link:        {link?.Status ?? "unknown"}");
-        if (link is null)
-            return Fail(cli, "The daemon does not report a web chat link. Update the daemon.");
-        if (link.Message is { } message)
-            cli.Output.WriteLine($"reason:      {message}");
-        return link.Status == "healthy" ? 0 : 1;
+        var healthy = true;
+        foreach (var link in links)
+        {
+            var connector = status?.Connectors.Find(connector => connector.Key == DaemonRuntimeStatus.WebLinkKey(link.Name));
+            healthy &= connector?.Status == "healthy";
+            cli.Output.WriteLine($"{link.Name}:");
+            cli.Output.WriteLine($"  server:      {link.Config.Url}");
+            cli.Output.WriteLine($"  fingerprint: {link.Config.CertificateFingerprint}");
+            cli.Output.WriteLine($"  approvals:   {Describe(link.Config.AllowApprovals)}");
+            cli.Output.WriteLine($"  settings:    {Describe(link.Config.AllowConfiguration)}");
+            cli.Output.WriteLine($"  providers:   {Describe(link.Config is { AllowConfiguration: true, AllowProviders: true })}");
+            cli.Output.WriteLine($"  local chats: {Describe(link.Config.AllowLocalChats)}");
+            cli.Output.WriteLine($"  link:        {connector?.Status ?? "unknown"}");
+            if (connector?.Message is { } message)
+                cli.Output.WriteLine($"  reason:      {message}");
+            else if (connector is null && failure is null)
+                cli.Output.WriteLine("  reason:      The running daemon does not report this link. Restart or update the daemon.");
+        }
+
+        if (failure is not null)
+            return Fail(cli, failure);
+        return healthy ? 0 : 1;
     }
+
+    /// <summary>A second join to the same server replaces its link. Each other server gets a new link.</summary>
+    private static string DefaultLinkName(IReadOnlyList<NamedWebLink> links, string address)
+    {
+        if (links.FirstOrDefault(link => IsSameServer(link, address)) is { } same)
+            return same.Name;
+
+        const string first = "web";
+        return Enumerable.Range(1, links.Count + 1)
+            .Select(number => number == 1 ? first : $"{first}-{number}")
+            .First(candidate => links.All(link => link.Name != candidate));
+    }
+
+    private static bool IsSameServer(NamedWebLink link, string address)
+        => WebChannelConfigValidator.TryParseUrl(link.Config.Url, out var url)
+           && string.Equals(url.GetLeftPart(UriPartial.Authority), address, StringComparison.OrdinalIgnoreCase);
+
+    private static string Describe(bool permitted) => permitted ? "permitted" : "denied";
+
+    /// <summary>Returns null for an answer that is not yes or no. An empty answer is no.</summary>
+    private static async Task<bool?> ReadConsentAsync(CliContext cli, CancellationToken cancellationToken)
+        => (await ReadAsync(cli, cancellationToken)).ToLowerInvariant() switch
+        {
+            "y" or "yes" => true,
+            "" or "n" or "no" => false,
+            _ => null
+        };
 
     private static async Task<string> ReadAsync(CliContext cli, CancellationToken cancellationToken)
         => (await cli.Input.ReadLineAsync(cancellationToken))?.Trim() ?? string.Empty;
 
-    private static Dictionary<string, object> Section(Dictionary<string, object> root)
-        => ConfigFileHelper.GetOrCreateSection(root, ConfigFileHelper.ResolveName(root.Keys, WebChannelConfig.SectionName));
+    private static Dictionary<string, object> LinkSection(Dictionary<string, object> root, string name)
+        => GetOrCreate(GetOrCreate(GetOrCreate(root, WebChannelConfig.SectionName), nameof(WebChannelConfig.Links)), name);
+
+    private static Dictionary<string, object> GetOrCreate(Dictionary<string, object> parent, string name)
+        => ConfigFileHelper.GetOrCreateSection(parent, ConfigFileHelper.ResolveName(parent.Keys, name));
+
+    private static Dictionary<string, object>? GetOrNull(Dictionary<string, object>? parent, string name)
+        => parent is null ? null : ConfigFileHelper.GetSectionOrNull(parent, ConfigFileHelper.ResolveName(parent.Keys, name));
+
+    private static IEnumerable<string> LinkNames(Dictionary<string, object> root)
+        => GetOrNull(GetOrNull(root, WebChannelConfig.SectionName), nameof(WebChannelConfig.Links))?.Keys ?? Enumerable.Empty<string>();
+
+    /// <summary>Removes the link, and each section that is then empty. Returns false when the file has no such link.</summary>
+    private static bool RemoveLink(Dictionary<string, object> root, string name)
+    {
+        var channel = GetOrNull(root, WebChannelConfig.SectionName);
+        var links = GetOrNull(channel, nameof(WebChannelConfig.Links));
+        if (links?.Remove(ConfigFileHelper.ResolveName(links.Keys, name)) != true)
+            return false;
+
+        if (links.Count == 0)
+            channel!.Remove(ConfigFileHelper.ResolveName(channel.Keys, nameof(WebChannelConfig.Links)));
+        if (channel!.Count == 0)
+            root.Remove(ConfigFileHelper.ResolveName(root.Keys, WebChannelConfig.SectionName));
+        return true;
+    }
 
     private static void Set(Dictionary<string, object> section, string key, object value)
         => section[ConfigFileHelper.ResolveName(section.Keys, key)] = value;

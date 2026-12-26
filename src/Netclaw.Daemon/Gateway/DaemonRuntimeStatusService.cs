@@ -38,7 +38,7 @@ internal sealed class DaemonRuntimeStatusService(
     RejectedConfigState rejectedConfig,
     ProviderOAuthTokenRefreshService oauthRefresh,
     ManagedTemporaryLayout temporaryLayout,
-    WebLinkClient webLink,
+    WebLinkClients webLinks,
     McpClientManager? mcpClientManager = null,
     SQLiteMemoryStore? sqliteMemoryStore = null,
     MemoryEmbedderHolder? memoryEmbedderHolder = null,
@@ -54,7 +54,7 @@ internal sealed class DaemonRuntimeStatusService(
         var connectors = await BuildChannelStatusesAsync(cancellationToken);
 
         connectors.AddRange(BuildMcpStatuses());
-        connectors.Add(ToConnector(webLink.Status));
+        connectors.AddRange(webLinks.Links.Select(link => ToConnector(link.Name, link.Status)));
         connectors.AddRange(oauthRefresh.GetAuthFailures().Select(ToConnector));
         // Probed per request: the shell checks the folder on every launch, so a fix such as chmod 700
         // must clear the degraded state without a restart.
@@ -190,14 +190,13 @@ internal sealed class DaemonRuntimeStatusService(
         Message = $"The OAuth credentials need a new sign-in ({failure.Reason}). Run `netclaw provider`.",
     };
 
-    internal static DaemonRuntimeStatus.Connector ToConnector(WebLinkStatus link) => new()
+    internal static DaemonRuntimeStatus.Connector ToConnector(string linkName, WebLinkStatus link) => new()
     {
-        Key = DaemonRuntimeStatus.WebLinkKey,
-        DisplayName = "Web chat link",
-        Enabled = link.State != WebLinkState.Disabled,
+        Key = DaemonRuntimeStatus.WebLinkKey(linkName),
+        DisplayName = $"Web chat link/{linkName}",
+        Enabled = true,
         Status = link.State switch
         {
-            WebLinkState.Disabled => "disabled",
             WebLinkState.Online => "healthy",
             WebLinkState.Refused => "auth-failed",
             // A retry keeps the reason of the last failure, so a link that is down does not look new.

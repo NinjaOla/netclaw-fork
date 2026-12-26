@@ -229,6 +229,12 @@ Most schema objects set `"additionalProperties": false`, so a new property that 
 schema is rejected by `ConfigSchemaDoctorCheck` at runtime, and `netclaw doctor --fix` deletes it
 without a backup. Provider entries under `Providers` stay open because the binder ignores key case.
 
+The web chat page builds its settings form from this schema. A new property in a section with
+`"x-web-editable": true` appears in the page without page code. Add `"x-web-editable": false` to a
+property that holds a secret, grants authority, runs code, or names a network destination. A new
+section is closed until you add the annotation. To let the page set a secret and never read it, use
+`"x-web-secret": true`, and mark the address that gets the secret with `"x-web-destination": true`.
+
 **Migration-friendly schema changes:** `netclaw doctor --fix` uses `SchemaFixResolver` to
 auto-fix common schema validation errors. To ensure smooth upgrades for existing configs:
 - When adding a new **required** property, include a `"default"` value in the schema so

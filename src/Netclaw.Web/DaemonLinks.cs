@@ -10,7 +10,7 @@ using Netclaw.Configuration;
 
 namespace Netclaw.Web;
 
-internal enum DaemonState
+public enum DaemonState
 {
     Offline,
     Online,
@@ -20,7 +20,13 @@ internal enum DaemonState
 }
 
 /// <summary>A daemon row in the page.</summary>
-internal sealed record DaemonSummary(string Name, DaemonState State, string? Reason);
+/// <param name="Name">The name from the join.</param>
+/// <param name="State">The state of its connection.</param>
+/// <param name="Reason">Why the daemon is not usable.</param>
+/// <param name="ConnectionId">Identifies the live connection. A daemon that restarts gets a new one.</param>
+/// <param name="AllowsConfiguration">True when the daemon said that it gives its settings to the page.</param>
+public sealed record DaemonSummary(
+    string Name, DaemonState State, string? Reason, string? ConnectionId, bool AllowsConfiguration);
 
 /// <summary>A session row in the page.</summary>
 internal sealed record ChatSessionSummary(string SessionId, string Title, DateTimeOffset LastActivity);
@@ -55,6 +61,7 @@ internal sealed class DaemonLinks(
 
     private const int SessionRows = 50;
     private static readonly TimeSpan ListTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan SettingsTimeout = TimeSpan.FromSeconds(30);
 
     private readonly Lock _lock = new();
     private readonly Dictionary<string, DaemonLink> _online = [];
@@ -68,9 +75,11 @@ internal sealed class DaemonLinks(
         lock (_lock)
         {
             return store.Daemons.Select(daemon =>
-                _online.ContainsKey(daemon.TokenHash) ? new DaemonSummary(daemon.Name, DaemonState.Online, null)
-                : _refusals.TryGetValue(daemon.TokenHash, out var reason) ? new DaemonSummary(daemon.Name, DaemonState.Incompatible, reason)
-                : new DaemonSummary(daemon.Name, DaemonState.Offline, null)).ToList();
+                _online.TryGetValue(daemon.TokenHash, out var link)
+                    ? new DaemonSummary(daemon.Name, DaemonState.Online, null, link.ConnectionId, link.AllowsConfiguration)
+                : _refusals.TryGetValue(daemon.TokenHash, out var reason)
+                    ? new DaemonSummary(daemon.Name, DaemonState.Incompatible, reason, null, false)
+                : new DaemonSummary(daemon.Name, DaemonState.Offline, null, null, false)).ToList();
         }
     }
 
@@ -90,6 +99,65 @@ internal sealed class DaemonLinks(
         {
             throw new ChatConnectionException($"Daemon '{name}' did not list its chats. {ex.Message}", ex);
         }
+    }
+
+    /// <summary>Reads the open settings of a daemon. Throws <see cref="ChatConnectionException"/> with the reason of a refusal.</summary>
+    public async Task<SettingsDraft> GetSettingsAsync(string name, CancellationToken cancellationToken)
+    {
+        var configuration = await ReadAsync(name, "settings", daemon => daemon.GetConfiguration(), cancellationToken);
+        return configuration.Refusal is null
+            ? new SettingsDraft(configuration)
+            : throw new ChatConnectionException(configuration.Refusal);
+    }
+
+    /// <summary>Saves the changes. Throws <see cref="ChatConnectionException"/> when the daemon did not confirm them.</summary>
+    public Task SaveSettingsAsync(
+        string name, string revision, IReadOnlyList<WebLinkSettingChange> changes, CancellationToken cancellationToken)
+        => SaveAsync(name, "settings", daemon => daemon.SaveConfiguration(revision, changes), cancellationToken);
+
+    /// <summary>Reads the prompt files of a daemon. Throws <see cref="ChatConnectionException"/> with the reason of a refusal.</summary>
+    public async Task<IReadOnlyList<WebLinkPromptFile>> GetPromptFilesAsync(string name, CancellationToken cancellationToken)
+    {
+        var prompts = await ReadAsync(name, "prompt files", daemon => daemon.GetPromptFiles(), cancellationToken);
+        return prompts.Refusal is null ? prompts.Files : throw new ChatConnectionException(prompts.Refusal);
+    }
+
+    /// <summary>Saves one prompt file. Throws <see cref="ChatConnectionException"/> when the daemon did not confirm it.</summary>
+    public Task SavePromptFileAsync(string name, WebLinkPromptFile file, string text, CancellationToken cancellationToken)
+        => SaveAsync(name, file.Name, daemon => daemon.SavePromptFile(file.Name, file.Revision, text), cancellationToken);
+
+    private async Task<T> ReadAsync<T>(
+        string name, string subject, Func<IWebLinkDaemon, Task<T>> read, CancellationToken cancellationToken)
+    {
+        var link = Require(name);
+        try
+        {
+            return await read(link.Client).WaitAsync(SettingsTimeout, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            throw new ChatConnectionException($"Daemon '{name}' did not send its {subject}. {ex.Message}", ex);
+        }
+    }
+
+    private async Task SaveAsync(
+        string name, string subject, Func<IWebLinkDaemon, Task<WebLinkResult>> save, CancellationToken cancellationToken)
+    {
+        var link = Require(name);
+        WebLinkResult result;
+        try
+        {
+            result = await save(link.Client).WaitAsync(SettingsTimeout, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            throw new ChatConnectionException(
+                $"Daemon '{name}' did not confirm the save of {subject}. Load again to see the result. {ex.Message}", ex);
+        }
+
+        if (result.Status != WebLinkStatuses.Accepted)
+            throw new ChatConnectionException(result.Reason ?? "The daemon refused the save.");
+        logger.LogInformation("The page saved {Subject} of daemon {Name}.", subject, name);
     }
 
     /// <summary>Tells the pages about a daemon that joined.</summary>
@@ -137,7 +205,7 @@ internal sealed class DaemonLinks(
             if (daemon is null)
                 return WebLinkResult.Refused("The daemon was removed.");
             _online.TryGetValue(id, out previous);
-            _online[id] = new DaemonLink(context, hub.Clients.Client(context.ConnectionId));
+            _online[id] = new DaemonLink(context, hub.Clients.Client(context.ConnectionId), hello.AllowsConfiguration);
             _refusals.Remove(id);
         }
 
@@ -200,13 +268,15 @@ internal sealed class DaemonLinks(
 }
 
 /// <summary>One live connection of one daemon.</summary>
-internal sealed class DaemonLink(HubCallerContext context, IWebLinkDaemon client)
+internal sealed class DaemonLink(HubCallerContext context, IWebLinkDaemon client, bool allowsConfiguration)
 {
     private volatile string? _endReason;
 
     public string ConnectionId => context.ConnectionId;
 
     public IWebLinkDaemon Client => client;
+
+    public bool AllowsConfiguration => allowsConfiguration;
 
     public ConcurrentDictionary<string, LinkedChatConnection> Chats { get; } = new(StringComparer.Ordinal);
 

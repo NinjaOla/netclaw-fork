@@ -91,7 +91,11 @@ child session actor.
 - A separate program, `netclaw-web`, serves a Blazor Server page
 - Each daemon opens one outbound connection to it, so a daemon needs no open port
 - The daemon uses the same session registry and session protocol as the TUI adapter
-- The daemon assigns the identity, and it permits approvals only with `WebChannel.AllowApprovals`
+- The daemon assigns the identity, and it permits approvals only with `AllowApprovals` of the link
+- The page can change open settings of a daemon only with `AllowConfiguration` of the link. The schema of the daemon defines the form
+- The page can change model providers only with `AllowProviders` in addition. It can set an API key and cannot read a stored key
+- A daemon can have several named links. Each link has its own permissions and sender, and it sees only its own chats by default
+- An audience and a principal for each link are a later step
 - One operator uses the page. User identity from a proxy is a later step
 - Optional voice mode converts speech to text and replies to speech
 - The ops console (PRD-003) stays deferred

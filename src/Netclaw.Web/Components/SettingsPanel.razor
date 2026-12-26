@@ -1,0 +1,126 @@
+@using System.Text.Json.Nodes
+@implements IDisposable
+<section class="settings" aria-label="Settings">
+    @if (Daemon.AllowsConfiguration || _draft is not null)
+    {
+        <PromptFiles Daemon="Daemon" />
+        <h2>Settings</h2>
+    }
+    @if (!Online && _draft is null)
+    {
+        <p class="muted" role="status">The daemon is offline.</p>
+    }
+    else if (Online && !Daemon.AllowsConfiguration)
+    {
+        <p>This daemon does not permit configuration from the web chat.</p>
+        <p class="muted">To permit it, set <code>AllowConfiguration</code> of this link to <code>true</code> under <code>WebChannel.Links</code> in <code>netclaw.json</code> on the computer of the daemon.</p>
+    }
+    else if (_draft is null)
+    {
+        <p class="muted" role="status">@(_error ?? "Loading the settings.")</p>
+        @if (_error is not null)
+        {
+            <button @onclick="LoadAsync">Try again</button>
+        }
+    }
+    else
+    {
+        <p class="muted">An empty field uses the default. Secrets, providers, tool permissions, and access lists stay on the computer of the daemon.</p>
+        @foreach (var (name, node) in (JsonObject)_draft.Schema["properties"]!)
+        {
+            <details class="setting-section" @key="name">
+                <summary>@SettingsDraft.Label(name)</summary>
+                <SettingsField Draft="_draft" Schema="(JsonObject)node!" Path="[name]" Title="@SettingsDraft.Label(name)" Changed="OnEdited" />
+            </details>
+        }
+        <div class="settings-actions">
+            @if (_error is not null)
+            {
+                <p class="error-note" role="alert">@_error</p>
+            }
+            else if (_saved)
+            {
+                <p class="muted" role="status">Saved. The daemon restarts to apply the change.</p>
+            }
+            else if (!Online)
+            {
+                <p class="muted" role="status">The daemon is offline. Your changes stay here.</p>
+            }
+            <button class="primary" disabled="@(!Online || _saving || _saved || !_draft.HasChanges)" @onclick="SaveAsync">Save and restart the daemon</button>
+            <button disabled="@(!Online || _saving)" @onclick="LoadAsync">Load again</button>
+        </div>
+    }
+</section>
+
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private SettingsDraft? _draft;
+    private string? _loadedFrom;
+    private string? _error;
+    private bool _saving;
+    private bool Online => Daemon.State == DaemonState.Online;
+    private bool _saved;
+
+    [Inject] private DaemonLinks Links { get; set; } = null!;
+    [Inject] private ILogger<SettingsPanel> Logger { get; set; } = null!;
+
+    /// <summary>The parent gives each daemon its own panel, so the name does not change.</summary>
+    [Parameter, EditorRequired] public DaemonSummary Daemon { get; set; } = null!;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Daemon is not { State: DaemonState.Online, AllowsConfiguration: true } || _loadedFrom == Daemon.ConnectionId)
+            return;
+        // A lost connection must not delete unsaved input. The daemon refuses it later if the file changed.
+        var keep = _draft is { HasChanges: true } && !_saved;
+        _loadedFrom = Daemon.ConnectionId;
+        if (!keep)
+            await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try
+        {
+            var draft = await Links.GetSettingsAsync(Daemon.Name, _lifetime.Token);
+            _draft = draft;
+            _saved = false;
+        }
+        catch (Exception ex) when (ex is ChatConnectionException or FormatException or OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Could not load the settings of daemon {Daemon}.", Daemon.Name);
+            _draft = null;
+            _error = ex.Message;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_draft is not { } draft || _saving)
+            return;
+        _error = null;
+        _saving = true;
+        try
+        {
+            await Links.SaveSettingsAsync(Daemon.Name, draft.Revision, draft.GetChanges(), _lifetime.Token);
+            _saved = true;
+        }
+        catch (Exception ex) when (ex is ChatConnectionException or FormatException or OperationCanceledException)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OnEdited() => _error = null;
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

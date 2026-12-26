@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------
 using Microsoft.Extensions.Options;
 using Netclaw.Configuration;
+using Netclaw.Daemon.Services;
 
 namespace Netclaw.Daemon.WebLink;
 
@@ -16,7 +17,12 @@ internal static class WebLinkServiceCollectionExtensions
             throw new OptionsValidationException(Options.DefaultName, typeof(WebChannelConfig), [error]);
 
         services.AddSingleton(WebChannelConfigValidator.Bind(configuration));
-        services.AddSingleton<WebLinkClient>();
-        return services.AddHostedService(sp => sp.GetRequiredService<WebLinkClient>());
+        services.AddSingleton(sp => new WebLinkSettings(
+            sp.GetRequiredService<NetclawPaths>(),
+            sp.GetRequiredService<ConfigCandidateCheck>().Check,
+            sp.GetRequiredService<ILogger<WebLinkSettings>>()));
+        services.AddSingleton<WebLinkPrompts>();
+        services.AddSingleton<WebLinkClients>();
+        return services.AddHostedService(sp => sp.GetRequiredService<WebLinkClients>());
     }
 }

@@ -32,6 +32,7 @@ public sealed partial class Chat : IAsyncDisposable
     private EnrollmentCode? _joinCode;
     private bool _joinOpen;
     private bool _confirmRemove;
+    private bool _settingsOpen;
     private string? _sessionId;
     private string? _answering;
     private string? _listError;
@@ -57,6 +58,8 @@ public sealed partial class Chat : IAsyncDisposable
     private bool SpeechAvailable => Voice.TextToSpeech.Provider != SpeechProviders.None;
 
     private DaemonSummary? Selected => _daemons.FirstOrDefault(daemon => daemon.Name == _daemon);
+
+    private bool ShowSettings => _settingsOpen && Selected is not null;
 
     private string StatusText => _connection is null
         ? "Not connected"
@@ -158,8 +161,15 @@ public sealed partial class Chat : IAsyncDisposable
         await RefreshSessionsAsync();
     }
 
+    private void ToggleSettings()
+    {
+        _settingsOpen = !_settingsOpen;
+        _sidebarOpen = false;
+    }
+
     private void OpenJoin()
     {
+        _settingsOpen = false;
         _joinOpen = true;
         _joinCode = JoinInfo.Fingerprint is null ? null : Enrollment.CreateCode();
     }
@@ -182,6 +192,7 @@ public sealed partial class Chat : IAsyncDisposable
 
     private async Task NewChatAsync()
     {
+        _settingsOpen = false;
         _sidebarOpen = false;
         await CloseConnectionAsync();
         ResetTranscript(sessionId: null);
@@ -222,6 +233,12 @@ public sealed partial class Chat : IAsyncDisposable
                 ["s"] = _sessionId
             }),
             replace: true);
+
+    private Task ShowSessionAsync(string sessionId)
+    {
+        _settingsOpen = false;
+        return OpenSessionAsync(sessionId);
+    }
 
     private async Task RefreshSessionsAsync()
     {

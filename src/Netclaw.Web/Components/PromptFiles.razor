@@ -1,0 +1,122 @@
+@using Netclaw.Actors.Protocol
+@implements IDisposable
+@* Shows the prompt files that the daemon sends. It must not name a file: the daemon selects and describes them. *@
+<h2>Prompt files</h2>
+<p class="muted">The agent reads these files at each turn, so a change applies to the next message. No restart is necessary.</p>
+@if (_error is not null)
+{
+    <p class="error-note" role="alert">@_error</p>
+}
+@foreach (var editor in _editors)
+{
+    <details class="setting-section" @key="editor.File.Name">
+        <summary>@editor.File.Name@(editor.IsChanged ? " (not saved)" : null)</summary>
+        <p class="muted" id="@($"about-{editor.File.Name}")">@editor.File.Description</p>
+        <textarea class="prompt-file" rows="16" spellcheck="false" aria-label="@editor.File.Name" aria-describedby="@($"about-{editor.File.Name}")" @bind="editor.Text" @bind:after="() => editor.Note = null"></textarea>
+        <div class="settings-actions">
+            @if (editor.Note is not null)
+            {
+                <p class="@(editor.Failed ? "error-note" : "muted")" role="@(editor.Failed ? "alert" : "status")">@editor.Note</p>
+            }
+            <button class="primary" disabled="@(!Online || editor.Saving)" @onclick="() => SaveAsync(editor)">Save @editor.File.Name</button>
+            <button disabled="@(!Online || editor.Saving)" @onclick="() => ReloadAsync(editor)">Load again</button>
+        </div>
+    </details>
+}
+
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private List<Editor> _editors = [];
+    private string? _loadedFrom;
+    private string? _error;
+    private bool Online => Daemon.State == DaemonState.Online;
+
+    [Inject] private DaemonLinks Links { get; set; } = null!;
+
+    [Parameter, EditorRequired] public DaemonSummary Daemon { get; set; } = null!;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // A lost connection must not delete unsaved text. The daemon refuses it later if the file changed.
+        if (!Online || _loadedFrom == Daemon.ConnectionId || _editors.Any(editor => editor.IsChanged))
+            return;
+        _loadedFrom = Daemon.ConnectionId;
+        if (await ReadAsync(error => _error = error) is { } files)
+            _editors = files.Select(file => new Editor(file)).ToList();
+    }
+
+    private async Task ReloadAsync(Editor editor)
+    {
+        if (await ReadAsync(editor.Fail) is { } files && files.FirstOrDefault(file => file.Name == editor.File.Name) is { } current)
+            editor.Reset(current, null);
+    }
+
+    private async Task SaveAsync(Editor editor)
+    {
+        editor.Saving = true;
+        editor.Note = null;
+        try
+        {
+            await Links.SavePromptFileAsync(Daemon.Name, editor.File, editor.Text, _lifetime.Token);
+            // The new revision comes from the daemon. Without it, the next save would be refused.
+            if (await ReadAsync(editor.Fail) is { } files && files.FirstOrDefault(file => file.Name == editor.File.Name) is { } saved)
+                editor.Reset(saved, "Saved. The next message uses it.");
+        }
+        catch (Exception ex) when (ex is ChatConnectionException or OperationCanceledException)
+        {
+            editor.Fail(ex.Message);
+        }
+        finally
+        {
+            editor.Saving = false;
+        }
+    }
+
+    private async Task<IReadOnlyList<WebLinkPromptFile>?> ReadAsync(Action<string?> report)
+    {
+        try
+        {
+            var files = await Links.GetPromptFilesAsync(Daemon.Name, _lifetime.Token);
+            _error = null;
+            return files;
+        }
+        catch (Exception ex) when (ex is ChatConnectionException or OperationCanceledException)
+        {
+            report(ex.Message);
+            return null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+
+    private sealed class Editor(WebLinkPromptFile file)
+    {
+        // A browser gives each line end as LF.
+        private static string Normalize(string text) => text.ReplaceLineEndings("\n");
+
+        public WebLinkPromptFile File { get; private set; } = file;
+        public string Text { get; set; } = Normalize(file.Text);
+        public string? Note { get; set; }
+        public bool Failed { get; private set; }
+        public bool Saving { get; set; }
+        public bool IsChanged => Normalize(Text) != Normalize(File.Text);
+
+        public void Reset(WebLinkPromptFile current, string? note)
+        {
+            File = current;
+            Text = Normalize(current.Text);
+            Note = note;
+            Failed = false;
+        }
+
+        public void Fail(string? reason)
+        {
+            Note = reason;
+            Failed = true;
+        }
+    }
+}

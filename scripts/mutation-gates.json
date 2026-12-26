@@ -427,11 +427,19 @@
         {"file": "SubAgents/ChildRunPark.cs", "from": "// <child-resume-gate>", "before": "// </child-resume-gate>"},
         {"file": "Sessions/Handlers/SessionExecutionLifetime.cs", "from": "// <child-drain-wait>", "before": "// </child-drain-wait>"} ] } ] },
   { "id": "web-link", "group": "child-consent",
-    "why": "standalone-web-chat D2 and D4: a web message carries Personal audience, so it opens no shared channel session, and a web chat gets no approval without WebChannel.AllowApprovals.",
+    "why": "standalone-web-chat D2 and D4: a web message carries Personal audience, so it opens no shared channel session, and a web chat gets no approval without AllowApprovals. web-daemon-configuration D2 and D3: the page reads and changes only open settings, and only with AllowConfiguration. D7: a stored provider key is never sent, and a new address does not get it. multiple-web-links D3 and D4: a link opens only its own chats without AllowLocalChats, and denies only its own prompts.",
     "runs": [
-      {"output": "web-link", "project": "Netclaw.Daemon", "tests": "Netclaw.Actors.MutationTests", "config": "stryker-config.json", "total": 9, "skip": ["Ignored", "CompileError"], "match": "lines", "insideTargets": true, "targets": [
+      {"output": "web-link", "project": "Netclaw.Daemon", "tests": "Netclaw.Actors.MutationTests", "config": "stryker-config.json", "total": 29, "skip": ["Ignored", "CompileError"], "match": "lines", "insideTargets": true, "targets": [
         {"file": "WebLink/WebLinkPolicy.cs", "from": "// <web-link-session>", "before": "// </web-link-session>"},
-        {"file": "WebLink/WebLinkPolicy.cs", "from": "// <web-link-prompt>", "before": "// </web-link-prompt>"} ] } ] },
+        {"file": "WebLink/WebLinkPolicy.cs", "from": "// <web-link-prompt>", "before": "// </web-link-prompt>"},
+        {"file": "WebLink/OpenSettingsSchema.cs", "from": "// <web-link-open-node>", "before": "// </web-link-open-node>"},
+        {"file": "WebLink/OpenSettingsSchema.cs", "from": "// <web-link-open-path>", "before": "// </web-link-open-path>"},
+        {"file": "WebLink/WebLinkSettings.cs", "from": "// <web-link-read-gate>", "before": "// </web-link-read-gate>"},
+        {"file": "WebLink/WebLinkSettings.cs", "from": "// <web-link-save-gate>", "before": "// </web-link-save-gate>"},
+        {"file": "WebLink/OpenSettingsSchema.cs", "from": "// <web-link-secret-value>", "before": "// </web-link-secret-value>"},
+        {"file": "WebLink/WebLinkSettings.cs", "from": "// <web-link-secret-destination>", "before": "// </web-link-secret-destination>"},
+        {"file": "WebLink/WebLinkPrompts.cs", "from": "// <web-link-prompts-read-gate>", "before": "// </web-link-prompts-read-gate>"},
+        {"file": "WebLink/WebLinkPrompts.cs", "from": "// <web-link-prompts-save-gate>", "before": "// </web-link-prompts-save-gate>"} ] } ] },
   { "id": "child-owner", "group": null,
     "why": "The requester check that owns child status and cancel. A stranger must not own a child, and a later turn of the same requester keeps it.",
     "runs": [

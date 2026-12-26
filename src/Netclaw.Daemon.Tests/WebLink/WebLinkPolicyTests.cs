@@ -13,31 +13,54 @@ namespace Netclaw.Daemon.Tests.WebLink;
 public sealed class WebLinkPolicyTests
 {
     [Theory]
-    [InlineData("signalr/abc", null, true)]
-    [InlineData("C0123/1700000000.000100", null, false)]
-    [InlineData("signalr/abc", "tui", true)]
-    [InlineData("anything", "signalr", true)]
-    [InlineData("signalr/abc", "slack", false)]
-    [InlineData("signalr/abc", "discord", false)]
-    [InlineData("signalr/abc", "not-a-channel", false)]
-    public void Only_a_local_chat_session_opens(string sessionId, string? catalogChannel, bool allowed)
-        => Assert.Equal(allowed, WebLinkPolicy.MayOpen(sessionId, catalogChannel));
+    // All local chats
+    [InlineData(true, "signalr/abc", null, true)]
+    [InlineData(true, "C0123/1700000000.000100", null, false)]
+    [InlineData(true, "signalr/abc", "tui", true)]
+    [InlineData(true, "anything", "signalr", true)]
+    [InlineData(true, "signalr/web-work/1", "tui", true)]
+    [InlineData(true, "signalr/abc", "slack", false)]
+    [InlineData(true, "signalr/abc", "discord", false)]
+    [InlineData(true, "signalr/abc", "not-a-channel", false)]
+    // Own chats only
+    [InlineData(false, "signalr/web-home/1", "tui", true)]
+    [InlineData(false, "signalr/web-home/1", null, true)]
+    [InlineData(false, "signalr/web-home/1", "slack", false)]
+    [InlineData(false, "signalr/web-home-2/1", "tui", false)]
+    [InlineData(false, "signalr/web-work/1", null, false)]
+    [InlineData(false, "signalr/abc", "tui", false)]
+    [InlineData(false, "signalr/abc", null, false)]
+    public void Only_a_permitted_local_chat_opens(bool allowLocalChats, string sessionId, string? catalogChannel, bool allowed)
+        => Assert.Equal(allowed, WebLinkPolicy.MayOpen(Link(allowLocalChats: allowLocalChats), sessionId, catalogChannel));
+
+    [Fact]
+    public void New_chat_belongs_only_to_its_link()
+    {
+        var sessionId = WebLinkPolicy.NewSessionId("home");
+        Assert.True(WebLinkPolicy.MayOpen(Link(), sessionId, null));
+        Assert.False(WebLinkPolicy.MayOpen(new NamedWebLink("work", new WebLinkConfig()), sessionId, null));
+        Assert.NotEqual(sessionId, WebLinkPolicy.NewSessionId("home"));
+    }
 
     [Theory]
-    [InlineData(true, "web-link", "Offer")]
+    [InlineData(true, "web-link/home", "Offer")]
     [InlineData(true, "local", "Offer")]
-    [InlineData(false, "web-link", "Deny")]
+    [InlineData(false, "web-link/home", "Deny")]
+    [InlineData(false, "web-link/work", "ShowOnly")]
     [InlineData(false, "local", "ShowOnly")]
     [InlineData(false, null, "ShowOnly")]
     public void Prompt_needs_permission_of_the_daemon(bool allow, string? requester, string expected)
-        => Assert.Equal(expected, WebLinkPolicy.DecidePrompt(allow, requester).ToString());
+        => Assert.Equal(expected, WebLinkPolicy.DecidePrompt(Link(allowApprovals: allow), requester).ToString());
 
     [Fact]
     public void Web_identity_is_not_the_local_process()
     {
-        var principal = WebLinkPolicy.CreatePrincipal();
+        var principal = WebLinkPolicy.CreatePrincipal("home");
         Assert.Equal(nameof(TransportAuthenticity.Verified), principal.FindFirst(NetclawClaimTypes.TransportAuthenticity)?.Value);
         Assert.Equal(nameof(PrincipalClassification.Operator), principal.FindFirst(NetclawClaimTypes.PrincipalClassification)?.Value);
-        Assert.Equal("web-link", principal.FindFirst(NetclawClaimTypes.DeviceId)?.Value);
+        Assert.Equal("web-link/home", principal.FindFirst(NetclawClaimTypes.DeviceId)?.Value);
     }
+
+    private static NamedWebLink Link(bool allowApprovals = false, bool allowLocalChats = false)
+        => new("home", new WebLinkConfig { AllowApprovals = allowApprovals, AllowLocalChats = allowLocalChats });
 }
