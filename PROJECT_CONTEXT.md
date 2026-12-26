@@ -69,7 +69,7 @@ irrelevant — the differentiator is the instructions attached to the context.
 | Ambient channel alert | Slack Socket Mode (require_mention: false)  |
 | Webhook (GitHub, CI)  | HTTP via Tailscale Serve / Cloudflare Tunnel|
 | Scheduled task        | Internal timer                              |
-| Web chat              | Blazor Server page in the daemon            |
+| Web chat              | `netclaw-web`, over an outbound daemon link |
 
 ## Try it locally
 
@@ -107,7 +107,8 @@ In scope:
 - chat-driven scheduling (agent manages its own schedule)
 - OpenRouter as primary LLM provider via Microsoft.Extensions.AI (pluggable)
 - configurable primary + fallback model
-- optional web chat page with voice mode (off by default)
+- optional web chat page with voice mode, served by a separate `netclaw-web`
+  program that daemons join (off by default)
 - capability self-discovery (installed tools, credentials, host info)
 - self-configuration through conversation (bot updates its own config files)
 
@@ -172,7 +173,8 @@ Netclaw maintains awareness of its environment:
 - Bot can update its own configuration through conversation
 - Config stored as files on disk, loaded at session/agent start
 - Session reboot needed to refresh config (cached in LLM context)
-- The web chat page and the future ops console read the same config files
+- The future ops console reads the same config files. The web chat server has
+  its own settings file
 
 ## LLM Provider Strategy
 

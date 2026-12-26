@@ -7,7 +7,7 @@ Source PRDs: `PRD-003`, `PRD-002`, `PRD-004`
 Define the data and interaction contract for an operations-first management UI.
 
 The web chat page is not part of this contract. Its contract is in the
-`web-chat` OpenSpec capability. The page uses `/`, so the console does not.
+`web-chat` OpenSpec capability. A separate program, `netclaw-web`, serves the page.
 
 ## Delivery Stack (MVP)
 

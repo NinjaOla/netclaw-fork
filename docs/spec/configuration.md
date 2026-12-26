@@ -709,6 +709,31 @@ operational webhook alerts so an alert and the telemetry from the same instance
 can be correlated. Set `OTEL_SERVICE_NAME` to tell multiple netclaw instances
 apart.
 
+### Web Channel
+
+The outbound link to a standalone web chat server. The server gets Operator
+authority on this daemon, so the link is off by default. A change needs a daemon
+restart. The daemon needs no open port for the link.
+
+```json
+{
+  "WebChannel": {
+    "Enabled": true,
+    "Url": "https://10.0.0.5:5443",
+    "CertificateFingerprint": "<64 hexadecimal digits>",
+    "AllowApprovals": true
+  }
+}
+```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `Enabled` | bool | `false` | Connects to the web chat server. |
+| `Url` | string? | `null` | HTTPS URL of the daemon listener, without a path. HTTP is refused, also on a local network. |
+| `CertificateFingerprint` | string? | `null` | SHA-256 of the server certificate. The daemon accepts no other certificate. |
+| `Token` | string? | `null` | Credential of this daemon. Store it in `secrets.json`. |
+| `AllowApprovals` | bool | `false` | Permits the page to answer approval prompts of its own chats. With `false`, the daemon denies such a call at once. |
+
 ### Web Chat
 
 The web chat page. The daemon serves it at `/`. The page holds Operator

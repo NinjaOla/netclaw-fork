@@ -35,6 +35,9 @@
              Link="Configuration/LogRedactionRoutingTests.cs" />
     <Compile Include="../Netclaw.Daemon.Tests/CapturingLoggerProvider.cs"
              Link="Configuration/CapturingLoggerProvider.cs" />
+    <!-- standalone-web-chat: session and prompt decisions about the web chat server (web-link gate). -->
+    <Compile Include="../Netclaw.Daemon.Tests/WebLink/WebLinkPolicyTests.cs"
+             Link="WebLink/WebLinkPolicyTests.cs" />
     <Compile Include="../Netclaw.Security.Tests/ShellPlainFileTargetContractTests.cs"
              Link="Tools/ShellPlainFileTargetContractTests.cs" />
     <Compile Include="../Netclaw.Actors.Tests/Sessions/LoopFeedbackTests.cs"

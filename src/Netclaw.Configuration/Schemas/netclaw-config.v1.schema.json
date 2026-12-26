@@ -919,6 +919,35 @@
       },
       "additionalProperties": false
     },
+    "WebChannel": {
+      "type": "object",
+      "description": "Outbound link to a standalone web chat server. The server gets Operator authority, so the link is off by default.",
+      "properties": {
+        "Enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Connect to the web chat server."
+        },
+        "Url": {
+          "type": ["string", "null"],
+          "description": "HTTPS URL of the daemon listener of the web server, without a path."
+        },
+        "CertificateFingerprint": {
+          "type": ["string", "null"],
+          "description": "SHA-256 fingerprint of the web server certificate, as 64 hexadecimal digits."
+        },
+        "Token": {
+          "type": ["string", "null"],
+          "description": "Credential of this daemon. Stored in secrets.json."
+        },
+        "AllowApprovals": {
+          "type": "boolean",
+          "default": false,
+          "description": "Permit the web chat to answer approval prompts of its own chats."
+        }
+      },
+      "additionalProperties": false
+    },
     "WebUi": {
       "type": "object",
       "description": "Browser chat page. It holds Operator authority and is off by default.",

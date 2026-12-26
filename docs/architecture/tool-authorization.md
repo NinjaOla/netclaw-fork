@@ -1050,6 +1050,23 @@ Alice's recorded authority and in the recorded directory. An invalid example: Bo
 `ValidateResponse` rejects him with `approval_wrong_requester`, and nothing runs. Another invalid example: an actor
 that the session does not own sends a park. It gets `ChildTerminalCommitted`, and no prompt appears.
 
+The web chat link:
+
+The standalone web chat server is a separate machine, so the daemon does not trust it to decide who can answer.
+[`WebLinkPolicy`](../../src/Netclaw.Daemon/WebLink/WebLinkPolicy.cs) owns that decision, and
+[`WebLinkChats`](../../src/Netclaw.Daemon/WebLink/WebLinkChats.cs) applies it. The testable rule is in the
+`web-daemon-link` capability of the `standalone-web-chat` change. The setting is process-local configuration.
+
+- Each web message has the sender `web-link`, `Operator` classification, and `Verified` transport. The server cannot
+  select an identity or an audience. The requester check stays in `ValidateResponse`.
+- `WebChannel.AllowApprovals` is `false` by default. `WebLinkChats.Respond` then refuses each answer from the server.
+- With `false`, the daemon answers a prompt of `web-link` with `deny` at once. A prompt of another requester stays
+  open for that requester. The page shows both without options.
+
+A valid example: `AllowApprovals` is `true`, and the operator selects `Once` in the page. The session gets the answer
+of `web-link` for a prompt of `web-link`. An invalid example: `AllowApprovals` is `false`, and a compromised server
+sends `approve_once`. The daemon refuses it, and nothing reaches the session.
+
 Prompt lifetime:
 
 - `ToolInteractionRequest.Lifetime` is `UntilTurnEnd` for a parent prompt and `UntilClosed` for a child prompt.

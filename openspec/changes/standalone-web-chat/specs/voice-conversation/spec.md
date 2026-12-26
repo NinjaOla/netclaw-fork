@@ -29,32 +29,32 @@ Startup SHALL fail when an `openai-compatible` provider has no valid HTTP endpoi
 #### Scenario: Missing endpoint
 
 - **GIVEN** `Voice.SpeechToText.Provider` is `openai-compatible` without an endpoint
-- **WHEN** the daemon starts
+- **WHEN** the web server starts
 - **THEN** startup fails and the error names `Voice.SpeechToText.Endpoint`
 
-### Requirement: Speech credentials stay in the daemon
+### Requirement: Speech credentials stay in the web server
 
-The daemon SHALL call the speech server. The browser SHALL NOT receive the endpoint or the API key.
+The web server SHALL call the speech server. The browser SHALL NOT receive the endpoint or the API key. A daemon SHALL NOT receive audio.
 
 #### Scenario: Transcription with a key
 
 - **GIVEN** a speech server that needs an API key
 - **WHEN** the browser sends audio
-- **THEN** the daemon adds the key and returns only the transcript
+- **THEN** the web server adds the key and returns only the transcript
 
 ### Requirement: Voice endpoints require authentication
 
-The voice endpoints SHALL apply the same authentication rule as the chat page. They SHALL also bound the input size.
+The voice endpoints SHALL apply the same access rule as the chat page. They SHALL also bound the input size.
 
 #### Scenario: Foreign origin
 
 - **WHEN** a page from another origin posts text to the speech endpoint
-- **THEN** the daemon answers HTTP 401 and calls no speech server
+- **THEN** the web server refuses the request and calls no speech server
 
 #### Scenario: Oversized audio
 
 - **WHEN** the browser posts audio above the size limit
-- **THEN** the daemon answers HTTP 413 and calls no speech server
+- **THEN** the web server answers HTTP 413 and calls no speech server
 
 ### Requirement: Spoken turn loop
 

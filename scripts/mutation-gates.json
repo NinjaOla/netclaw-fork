@@ -426,6 +426,12 @@
       {"output": "child-resume-gate", "project": "Netclaw.Actors", "tests": "Netclaw.Actors.MutationTests", "config": "stryker-config.json", "total": 62, "skip": ["Ignored", "CompileError"], "match": "lines", "insideTargets": true, "targets": [
         {"file": "SubAgents/ChildRunPark.cs", "from": "// <child-resume-gate>", "before": "// </child-resume-gate>"},
         {"file": "Sessions/Handlers/SessionExecutionLifetime.cs", "from": "// <child-drain-wait>", "before": "// </child-drain-wait>"} ] } ] },
+  { "id": "web-link", "group": "child-consent",
+    "why": "standalone-web-chat D2 and D4: a web message carries Personal audience, so it opens no shared channel session, and a web chat gets no approval without WebChannel.AllowApprovals.",
+    "runs": [
+      {"output": "web-link", "project": "Netclaw.Daemon", "tests": "Netclaw.Actors.MutationTests", "config": "stryker-config.json", "total": 9, "skip": ["Ignored", "CompileError"], "match": "lines", "insideTargets": true, "targets": [
+        {"file": "WebLink/WebLinkPolicy.cs", "from": "// <web-link-session>", "before": "// </web-link-session>"},
+        {"file": "WebLink/WebLinkPolicy.cs", "from": "// <web-link-prompt>", "before": "// </web-link-prompt>"} ] } ] },
   { "id": "child-owner", "group": null,
     "why": "The requester check that owns child status and cancel. A stranger must not own a child, and a later turn of the same requester keeps it.",
     "runs": [

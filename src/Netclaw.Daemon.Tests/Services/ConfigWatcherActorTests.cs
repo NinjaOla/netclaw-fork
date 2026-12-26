@@ -124,7 +124,9 @@ public sealed class ConfigWatcherActorTests(ITestOutputHelper output) : TestKit(
             null, WatcherChangeTypes.Changed, "netclaw.json", null, "Notifications:Webhooks:ops:Url" },
         { "webhook_url_from_secrets", "{ \"Notifications\": { \"Webhooks\": { \"ops\": { \"Format\": \"Slack\" } } } }",
             "{ \"Notifications\": { \"Webhooks\": { \"ops\": { \"Url\": \"https://hooks.example.test/x\" } } } }",
-            WatcherChangeTypes.Changed, "netclaw.json", null, null }
+            WatcherChangeTypes.Changed, "netclaw.json", null, null },
+        { "web_link_without_tls", "{ \"WebChannel\": { \"Enabled\": true, \"Url\": \"http://10.0.0.5:5443\" } }",
+            null, WatcherChangeTypes.Changed, "netclaw.json", null, "WebChannel.Url" }
     };
 
     [Theory]

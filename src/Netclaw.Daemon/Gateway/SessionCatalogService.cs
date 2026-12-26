@@ -246,6 +246,22 @@ public sealed class SessionCatalogService : ISessionLifecycleObserver
     /// <summary>
     /// List recent sessions, ordered by last activity descending.
     /// </summary>
+    /// <summary>
+    /// Returns the channel of a session, or null when the catalog has no row for it. A database failure throws:
+    /// the web link uses this value for an access decision, so a failure must not look like a missing row.
+    /// </summary>
+    public string? FindChannel(string persistenceId)
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        EnsureSchemaUpToDate(conn, _logger);
+
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT channel FROM sessions WHERE persistence_id = $id";
+        cmd.Parameters.AddWithValue("$id", persistenceId);
+        return cmd.ExecuteScalar() as string;
+    }
+
     public List<SessionCatalogEntry> ListRecent(int limit = 50, int offset = 0)
     {
         var entries = new List<SessionCatalogEntry>();

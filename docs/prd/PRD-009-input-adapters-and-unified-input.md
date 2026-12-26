@@ -41,7 +41,7 @@ child session actor.
 | CLI commands          | `netclaw <cmd>` → SignalR/HTTP to daemon    | 1     | n/a (request/response) |
 | Ambient channel alert | Slack Socket Mode (require_mention: false)  | 2     | `{channelId}/{threadTs}` |
 | Webhook (GitHub, CI)  | HTTP via Tailscale Serve / Cloudflare Tunnel| 2     | `webhook/{source}/{eventId}` |
-| Web chat              | Blazor Server circuit (daemon in-process)   | 1     | `signalr/{sessionId}` |
+| Web chat              | `netclaw-web`, over an outbound daemon link | 1     | `signalr/{sessionId}` |
 
 ### MVP Input Adapters
 
@@ -88,9 +88,11 @@ child session actor.
 - Each webhook hit creates a new session with source-specific instructions
 
 **Web Chat Adapter** (in scope, off by default):
-- The page is a Blazor Server page in the daemon process
-- Uses the same session registry and session protocol as the TUI adapter
-- Reaches another daemon through its SignalR hub (`/hub/session`)
+- A separate program, `netclaw-web`, serves a Blazor Server page
+- Each daemon opens one outbound connection to it, so a daemon needs no open port
+- The daemon uses the same session registry and session protocol as the TUI adapter
+- The daemon assigns the identity, and it permits approvals only with `WebChannel.AllowApprovals`
+- One operator uses the page. User identity from a proxy is a later step
 - Optional voice mode converts speech to text and replies to speech
 - The ops console (PRD-003) stays deferred
 

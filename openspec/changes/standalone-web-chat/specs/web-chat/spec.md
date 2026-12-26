@@ -2,51 +2,9 @@
 
 ## Purpose
 
-Defines the local browser chat page: who can open it, how it joins sessions, and how it shows model output safely.
+Defines the browser chat page: how it joins sessions, answers approval prompts, and shows model output safely.
 
 ## ADDED Requirements
-
-### Requirement: Web chat is off by default
-
-The daemon SHALL serve the web chat only when `WebUi.Enabled` is `true`. The default SHALL be `false`.
-
-#### Scenario: Default configuration
-
-- **GIVEN** a configuration without a `WebUi` section
-- **WHEN** a browser requests `/`
-- **THEN** the daemon answers HTTP 404
-
-#### Scenario: Enabled configuration
-
-- **GIVEN** `WebUi.Enabled` is `true` and the exposure mode is `local`
-- **WHEN** a browser on the daemon host requests `/`
-- **THEN** the daemon returns the chat page
-
-### Requirement: Web chat supports two exposure modes
-
-The web chat SHALL support the `local` and `reverse-proxy` exposure modes. Startup SHALL fail when `WebUi.Enabled` is `true` in another mode. The error SHALL name both settings.
-
-#### Scenario: Tunnel mode
-
-- **GIVEN** `WebUi.Enabled` is `true` and `Daemon.ExposureMode` is `tailscale-funnel`
-- **WHEN** the daemon starts
-- **THEN** startup fails and the error names `WebUi.Enabled` and `Daemon.ExposureMode`
-
-### Requirement: Local mode requires the local Operator identity
-
-In `local` mode, the page and its real-time connection SHALL require the loopback identity. A request that the loopback Host and Origin rule refuses SHALL get HTTP 401.
-
-#### Scenario: Same-origin page
-
-- **GIVEN** a browser opens `http://localhost:5199/`
-- **WHEN** the page opens its real-time connection
-- **THEN** the daemon accepts the connection as the local Operator
-
-#### Scenario: Foreign origin
-
-- **GIVEN** a page from `http://evil.example` runs in the browser of the operator
-- **WHEN** it tries to open the real-time connection
-- **THEN** the daemon answers HTTP 401 and creates no session
 
 ### Requirement: Web chat uses the shared admission path
 
@@ -116,7 +74,7 @@ The page SHALL show each approval prompt with the options that the daemon suppli
 
 #### Scenario: Operator approves
 
-- **GIVEN** a tool call waits for consent
+- **GIVEN** a tool call waits for consent on a daemon that permits approvals from the page
 - **WHEN** the operator selects an option
 - **THEN** the page sends that option for that call and closes the prompt after the daemon confirms
 
@@ -143,13 +101,3 @@ The page SHALL display model text without script execution, raw HTML, or automat
 
 - **WHEN** a reply contains an `https` link
 - **THEN** the page shows a link that opens in a new tab
-
-### Requirement: Web chat ships in the single daemon binary
-
-The released daemon binary SHALL serve the complete page without other files.
-
-#### Scenario: Copied binary
-
-- **GIVEN** only the published `netclawd` file is on a host
-- **WHEN** the operator enables the web chat and opens the page
-- **THEN** all scripts and styles load from the daemon

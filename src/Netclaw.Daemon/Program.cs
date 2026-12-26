@@ -50,6 +50,7 @@ using Netclaw.Daemon.Lifecycle;
 using Netclaw.Daemon.Reminders;
 using Netclaw.Daemon.Skills;
 using Netclaw.Daemon.Webhooks;
+using Netclaw.Daemon.WebLink;
 using Netclaw.Daemon.WebUi;
 using Netclaw.Embeddings;
 using Netclaw.Search;
@@ -245,6 +246,7 @@ static async Task RunDaemonAsync(
     builder.Services.AddSingleton<ISessionLifecycleObserver>(sp => sp.GetRequiredService<SessionCatalogService>());
     builder.Services.AddSingleton<ClaimsPrincipalMapper>();
     builder.Services.AddSingleton<SessionRegistry>();
+    builder.Services.AddWebLink(builder.Configuration);
     builder.Services.AddSingleton<DaemonStartClock>();
     builder.Services.AddSingleton<DaemonRuntimeStatusService>();
     builder.Services.AddSingleton<DailyStatsPublisher>();

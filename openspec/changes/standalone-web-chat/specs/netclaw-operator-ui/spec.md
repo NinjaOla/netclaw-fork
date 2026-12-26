@@ -23,5 +23,5 @@ in the MVP build.
 
 #### Scenario: Web chat is present
 
-- **WHEN** the daemon is built
-- **THEN** the build can include the `web-chat` page
+- **WHEN** the daemon and the web server are built
+- **THEN** only the web server includes the `web-chat` page

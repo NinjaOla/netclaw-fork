@@ -17,9 +17,10 @@ UI in mind.
 
 **MVP deliverable:** UI spec and mockups only. No implementation.
 
-**Web chat is separate.** The web chat page is in scope now. It is a chat
-client of the daemon, and it has no management screens. Its contract is in the
-`web-chat` and `voice-conversation` OpenSpec capabilities. The ops console
+**Web chat is separate.** The web chat page is in scope now. A separate
+program, `netclaw-web`, serves it, and daemons connect outbound to that program.
+The page has no management screens. Its contract is in the `web-chat`,
+`web-chat-server`, `web-daemon-link`, and `voice-conversation` OpenSpec capabilities. The ops console
 stays deferred.
 
 ## Goal
