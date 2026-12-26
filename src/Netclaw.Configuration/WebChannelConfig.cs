@@ -58,7 +58,7 @@ public static class WebChannelConfigValidator
         if (!IsFingerprint(config.CertificateFingerprint))
             errors.Add("WebChannel.CertificateFingerprint must be the SHA-256 fingerprint of the web server certificate, as 64 hexadecimal digits.");
         if (config.Token.IsNullOrEmpty())
-            errors.Add("WebChannel.Token is missing from secrets.json. Join the web server again.");
+            errors.Add("WebChannel.Token is missing from secrets.json. Run `netclaw web join`.");
         return errors;
     }
 

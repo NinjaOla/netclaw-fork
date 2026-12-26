@@ -22,6 +22,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../Netclaw.Web/Netclaw.Web.csproj" />
+    <!-- The join command runs against the real server, so the two sides cannot differ. -->
+    <ProjectReference Include="../Netclaw.Cli/Netclaw.Cli.csproj" />
     <ProjectReference Include="../Netclaw.Tests.Utilities/Netclaw.Tests.Utilities.csproj" />
   </ItemGroup>
 

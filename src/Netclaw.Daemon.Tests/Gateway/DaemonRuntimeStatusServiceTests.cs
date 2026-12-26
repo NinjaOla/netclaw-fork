@@ -17,6 +17,7 @@ using Netclaw.Configuration.Secrets;
 using Netclaw.Daemon.Configuration;
 using Netclaw.Daemon.Tests.Configuration;
 using Netclaw.Daemon.Gateway;
+using Netclaw.Daemon.WebLink;
 using Netclaw.Daemon.Mcp;
 using Netclaw.Daemon.Tests.Mcp;
 using Netclaw.Daemon.Services;
@@ -46,6 +47,22 @@ public sealed class DaemonRuntimeStatusServiceTests : IAsyncLifetime
     private readonly string _tempBase = Path.Combine(Path.GetTempPath(), $"netclaw-status-test-{Guid.NewGuid():N}");
 
     private NetclawPaths CreatePaths() => new(_tempBase);
+
+    [Theory]
+    [InlineData((int)WebLinkState.Disabled, null, "disabled", "healthy")]
+    [InlineData((int)WebLinkState.Connecting, null, "connecting", "healthy")]
+    [InlineData((int)WebLinkState.Online, null, "healthy", "healthy")]
+    [InlineData((int)WebLinkState.Offline, "refused", "disconnected", "degraded")]
+    // A retry after a failure must not look healthy between two failures.
+    [InlineData((int)WebLinkState.Connecting, "refused", "disconnected", "degraded")]
+    [InlineData((int)WebLinkState.Refused, "token", "auth-failed", "degraded")]
+    public void Web_chat_link_shows_its_state(int state, string? reason, string status, string overall)
+    {
+        var connector = DaemonRuntimeStatusService.ToConnector(new WebLinkStatus((WebLinkState)state, reason));
+
+        Assert.Equal(("web-link", status, reason), (connector.Key, connector.Status, connector.Message));
+        Assert.Equal(overall, DaemonRuntimeStatusService.ResolveOverallStatus([connector]));
+    }
 
     private DaemonRuntimeStatusService CreateService(
         IChannelRegistry? channelRegistry = null,
@@ -78,6 +95,8 @@ public sealed class DaemonRuntimeStatusServiceTests : IAsyncLifetime
             rejectedConfig ?? new RejectedConfigState(),
             oauthRefresh ?? CreateOAuthRefresh(paths ?? CreatePaths(), _ => throw new InvalidOperationException("no refresh expected")),
             temporaryLayout ?? ManagedTemporaryLayout.InsideSessionStorage.Instance,
+            // A disabled link never touches its sessions, so this service needs only its status.
+            new WebLinkClient(new WebChannelConfig(), null!, null!, null!, TimeProvider.System, NullLogger<WebLinkClient>.Instance),
             mcpClientManager,
             sqliteMemoryStore,
             memoryEmbedderHolder,
@@ -316,7 +335,7 @@ public sealed class DaemonRuntimeStatusServiceTests : IAsyncLifetime
         var status = await service.GetStatusAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(
-            new[] { "discord", "mattermost", "slack", "tui" },
+            new[] { "discord", "mattermost", "slack", "tui", "web-link" },
             status.Connectors.Select(connector => connector.Key).Order(StringComparer.Ordinal));
 
         var mattermost = status.Connectors.Single(connector => connector.Key == "mattermost");

@@ -712,8 +712,10 @@ apart.
 ### Web Channel
 
 The outbound link to a standalone web chat server. The server gets Operator
-authority on this daemon, so the link is off by default. A change needs a daemon
-restart. The daemon needs no open port for the link.
+authority on this daemon, so the link is off by default. The daemon needs no open
+port for the link. `netclaw web join` writes this section and the token, and
+`netclaw web leave` turns the link off. See
+[the runbook](../runbooks/web-chat-and-voice.md).
 
 ```json
 {

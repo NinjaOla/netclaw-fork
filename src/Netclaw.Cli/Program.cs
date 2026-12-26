@@ -1031,6 +1031,22 @@ static async Task RunAsync(string[] args)
         return;
     }
 
+    // ── Link to a standalone web chat server ──
+    if (mode is "web")
+    {
+        if (CliConfigPreflight.IsHelpRequest(args))
+        {
+            WebCommand.WriteHelp(Console.Out);
+            return;
+        }
+
+        using var webHost = CreateQuietHostBuilder(args).Build();
+        var webDaemon = webHost.Services.GetRequiredService<DaemonApi>();
+        Environment.ExitCode = await WebCommand.RunAsync(
+            webHost.Services.GetRequiredService<CliContext>(), args, webDaemon.GetStatusAsync, CancellationToken.None);
+        return;
+    }
+
     // ── Self-update ──
     if (mode is "update")
     {
@@ -1403,6 +1419,7 @@ static void WriteGeneralHelp()
     Console.WriteLine("  stats                    Usage activity statistics from daemon");
     Console.WriteLine("  daemon <subcommand>      Manage daemon lifecycle and paired devices");
     Console.WriteLine("  pair <endpoint>          Pair this device with a remote daemon");
+    Console.WriteLine("  web <subcommand>         Join or leave a standalone web chat server");
     Console.WriteLine("  mcp                      Manage MCP server profiles");
     Console.WriteLine("  provider                 Manage LLM providers (TUI) or use subcommands");
     Console.WriteLine("  model                    Manage model assignments (TUI) or use subcommands");

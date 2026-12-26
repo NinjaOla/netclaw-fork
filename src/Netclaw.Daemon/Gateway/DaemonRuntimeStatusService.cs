@@ -17,6 +17,7 @@ using Netclaw.Configuration.Feeds;
 using Netclaw.Daemon.Configuration;
 using Netclaw.Daemon.Mcp;
 using Netclaw.Daemon.Services;
+using Netclaw.Daemon.WebLink;
 using Netclaw.Providers.OAuth;
 using Netclaw.Tools;
 using static Netclaw.Actors.Reminders.ReminderProtocol;
@@ -37,6 +38,7 @@ internal sealed class DaemonRuntimeStatusService(
     RejectedConfigState rejectedConfig,
     ProviderOAuthTokenRefreshService oauthRefresh,
     ManagedTemporaryLayout temporaryLayout,
+    WebLinkClient webLink,
     McpClientManager? mcpClientManager = null,
     SQLiteMemoryStore? sqliteMemoryStore = null,
     MemoryEmbedderHolder? memoryEmbedderHolder = null,
@@ -52,6 +54,7 @@ internal sealed class DaemonRuntimeStatusService(
         var connectors = await BuildChannelStatusesAsync(cancellationToken);
 
         connectors.AddRange(BuildMcpStatuses());
+        connectors.Add(ToConnector(webLink.Status));
         connectors.AddRange(oauthRefresh.GetAuthFailures().Select(ToConnector));
         // Probed per request: the shell checks the folder on every launch, so a fix such as chmod 700
         // must clear the degraded state without a restart.
@@ -185,6 +188,23 @@ internal sealed class DaemonRuntimeStatusService(
         Enabled = true,
         Status = "auth-failed",
         Message = $"The OAuth credentials need a new sign-in ({failure.Reason}). Run `netclaw provider`.",
+    };
+
+    internal static DaemonRuntimeStatus.Connector ToConnector(WebLinkStatus link) => new()
+    {
+        Key = DaemonRuntimeStatus.WebLinkKey,
+        DisplayName = "Web chat link",
+        Enabled = link.State != WebLinkState.Disabled,
+        Status = link.State switch
+        {
+            WebLinkState.Disabled => "disabled",
+            WebLinkState.Online => "healthy",
+            WebLinkState.Refused => "auth-failed",
+            // A retry keeps the reason of the last failure, so a link that is down does not look new.
+            WebLinkState.Connecting when link.Reason is null => "connecting",
+            _ => "disconnected"
+        },
+        Message = link.Reason,
     };
 
     internal static DaemonRuntimeStatus.Connector ToConnector(McpServerName name, McpServerStatus status)

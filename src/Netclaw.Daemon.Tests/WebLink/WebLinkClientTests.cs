@@ -203,7 +203,8 @@ public sealed class WebLinkClientTests(ITestOutputHelper output) : TestKit(outpu
         await StartAsync(allowApprovals: false, new string('a', 64));
 
         await AwaitAssertAsync(() => Assert.Equal(WebLinkState.Offline, _client!.Status.State), Wait, cancellationToken: ct);
-        Assert.Contains("WebChannel.CertificateFingerprint", _client!.Status.Reason);
+        Assert.Contains("fingerprint", _client!.Status.Reason);
+        Assert.Contains("netclaw web join", _client.Status.Reason);
         Assert.Equal(0, _server.Requests);
     }
 

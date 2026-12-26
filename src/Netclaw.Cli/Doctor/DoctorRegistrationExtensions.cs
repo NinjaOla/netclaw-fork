@@ -45,6 +45,7 @@ public static class DoctorRegistrationExtensions
         services.AddSingleton<IDoctorCheck, NotificationWebhookSecretsDoctorCheck>();
         services.AddSingleton<IDoctorCheck, InboundWebhookRoutesDoctorCheck>();
         services.AddSingleton<IDoctorCheck, ExposureModeDoctorCheck>();
+        services.AddSingleton<IDoctorCheck, WebLinkDoctorCheck>();
         services.AddSingleton<IDoctorCheck, SystemdUnitPathDoctorCheck>();
     }
 }

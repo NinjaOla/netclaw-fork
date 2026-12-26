@@ -1,54 +1,73 @@
 ## Web Chat and Voice
 
-The daemon can serve a chat page at its root address. It is off by default,
-because the page has Operator authority.
+The separate program `netclaw-web` serves the chat page. The daemon does not serve
+it. The daemon opens the connection to the web server, so it needs no open port.
+The link is off by default, because the page has Operator authority.
 
-### Turn it on
+### Join this daemon
 
-Set these keys in `~/.netclaw/config/netclaw.json`. Then restart the daemon.
+The user must do the join, because the command asks for a one-time code:
 
-```json
-{ "WebUi": { "Enabled": true } }
-```
+1. The user selects "Add a daemon" in the page. The page shows the complete command
+   and the code. The code is valid for 10 minutes.
+2. The user runs the command in a terminal on the daemon host:
+   `netclaw web join <https-url> --fingerprint <sha256>`
+3. The command asks for the code, a name, and if the page can answer approvals.
 
-In `local` exposure mode, open `http://127.0.0.1:5199` on the daemon host.
+A running daemon applies the change. Do not edit the `WebChannel` keys to make a
+join, because the web server must issue the token.
 
-### Use a reverse proxy
+`netclaw web status` shows the link. `netclaw web leave` closes the link and
+deletes the token.
 
-1. Set `Daemon.ExposureMode` to `reverse-proxy`, and set `Daemon.TrustedProxies`.
-   Set `Daemon.Host` to an internal address. A loopback address stops startup.
-2. Set `WebUi.PublicOrigin` to the HTTPS origin, for example `https://chat.example.com`.
-3. Configure the proxy to forward WebSocket upgrades and the original `Host` header.
-4. Run `netclaw daemon pair` on the daemon host. Enter the code on the sign-in page.
+### Approvals
 
-Each browser is a paired device. Revoke it with
-`netclaw daemon devices revoke <name>`. An open page closes in 30 seconds or less.
-The page does not start in the Tailscale and Cloudflare exposure modes.
+`WebChannel.AllowApprovals` in `netclaw.json` is false by default. A web chat then
+denies each tool call that needs consent, without a prompt. Do not turn it on
+unless the user asks for it.
 
-### Add another daemon
+### Settings of the web server
 
-Add `WebUi.Instances.<name>.Url` in `netclaw.json`. For an address that is not
-loopback, use HTTPS and put `WebUi.Instances.<name>.DeviceToken` in `secrets.json`.
+The web server reads `netclaw-web.json` in its own data folder, `~/.netclaw-web`,
+on its own host. It does not read `netclaw.json`.
+
+| Key | Meaning |
+|---|---|
+| `Listen` | The page listener, HTTP. Default `http://127.0.0.1:5280`. |
+| `DaemonListen` | The daemon listener, HTTPS, for example `https://10.0.0.5:5443`. Without it, no daemon can join. |
+| `Access.Mode` | `loopback` (default), `proxy`, or `trusted-network`. |
+| `Access.PublicOrigin` | The exact origin in the browser. Required for the last two modes. |
+| `Access.TrustedProxies` | The addresses of the authenticated proxy. Required for `proxy`. |
+
+The page has no sign-in. Behind a proxy, the proxy must authenticate each user. It
+must also keep the `Host` header and forward WebSocket upgrades. Daemons connect to
+`DaemonListen` directly, not through the proxy.
 
 ### Voice
 
-Set `Voice.SpeechToText.Provider` and `Voice.TextToSpeech.Provider`:
+Set `Voice.SpeechToText.Provider` and `Voice.TextToSpeech.Provider` in
+`netclaw-web.json`:
 
 | Value | Meaning |
 |---|---|
 | `none` | Off. This is the default. |
 | `browser` | The browser does the speech work. It can send audio to its vendor. |
-| `openai-compatible` | The daemon calls a speech server. Set `Endpoint` and `ModelId`. |
+| `openai-compatible` | The web server calls a speech server. Set `Endpoint` and `ModelId`. |
 
 A microphone needs HTTPS or a loopback address. Speech cannot answer an
 approval prompt. The user must click the answer.
 
 ### Diagnose
 
+`netclaw status` shows the link as the connector `web-link`.
+
 | Symptom | Cause |
 |---|---|
-| Startup fails and names a `WebUi` or `Voice` key | Correct that key. Startup does not use a default for a bad value. |
-| `/` returns 404 | `WebUi.Enabled` is false, or the daemon did not restart. |
-| `/` returns 401 on the daemon host | The page address is not a loopback address. |
-| The page loads but does not become active | The proxy does not forward WebSocket upgrades, or `PublicOrigin` is wrong. |
-| "Speech recognition failed" or "Speech output failed" | The speech server failed. The daemon log has the cause. |
+| `web-link` is `auth-failed` | The daemon was removed in the page. Join again, or run `netclaw web leave`. |
+| `web-link` is `disconnected` | The web server is down or not reachable. The daemon tries again by itself. |
+| The reason names another certificate fingerprint | The server has a new certificate, or another host answers. Check this with the user before a new join. |
+| A tool is denied in a web chat with no prompt | `WebChannel.AllowApprovals` is false. |
+| The page returns 403 | The request did not come from a trusted proxy, or `Host` is not equal to `PublicOrigin`. |
+| The page loads but does not become active | The proxy does not forward WebSocket upgrades. |
+| `netclaw doctor` warns about `WebUi` or `Voice` | These sections of an earlier build have no effect. Copy `Voice` to `netclaw-web.json`, then remove both. |
+| "Speech recognition failed" or "Speech output failed" | The speech server failed. The log of the web server has the cause. |

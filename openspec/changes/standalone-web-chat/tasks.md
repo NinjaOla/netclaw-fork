@@ -32,9 +32,9 @@
 
 ## 5. CLI and operation
 
-- [ ] 5.1 Add `netclaw web join`, `leave`, and `status`; verify that a refused URL or code writes nothing, and that the written configuration passes the daemon validator; name the command in the token messages of the validator and the link client
-- [ ] 5.2 Show the link in `netclaw status` and `netclaw doctor`; verify online, offline, and refused states
-- [ ] 5.3 Rewrite `docs/runbooks/web-chat-and-voice.md` with both listeners, migration, and revocation, and update `docs/spec/configuration.md`; verify each command as written
+- [x] 5.1 Add `netclaw web join`, `leave`, and `status`; verify that a refused URL or code writes nothing, and that the written configuration passes the daemon validator; name the command in the token messages of the validator and the link client
+- [x] 5.2 Show the link in `netclaw status` and `netclaw doctor`; verify online, offline, and refused states
+- [x] 5.3 Rewrite `docs/runbooks/web-chat-and-voice.md` with both listeners, migration, and revocation, and update `docs/spec/configuration.md`; verify each command as written
 - [ ] 5.4 Update the `netclaw-operations` skill and its web chat reference, and bump its version; verify with the eval suite
 
 ## 6. Release

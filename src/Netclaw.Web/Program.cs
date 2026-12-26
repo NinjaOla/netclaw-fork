@@ -44,5 +44,18 @@ if (config.Access.Mode == PageAccessModes.TrustedNetwork)
     app.Logger.LogWarning("Each client that can reach {Listen} has Operator authority on each joined daemon.", config.Listen);
 if (config.DaemonListen is null)
     app.Logger.LogWarning("DaemonListen is not set, so no daemon can connect.");
-await app.RunAsync();
+try
+{
+    await app.StartAsync();
+}
+catch (IOException ex)
+{
+    // A port in use, or an address that this host does not have.
+    Console.Error.WriteLine($"netclaw-web cannot start.{Environment.NewLine}{ex.Message}");
+    await app.DisposeAsync();
+    return 1;
+}
+
+await app.WaitForShutdownAsync();
+await app.DisposeAsync();
 return 0;
