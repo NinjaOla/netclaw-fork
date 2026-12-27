@@ -15,7 +15,9 @@ An operator who uses the web chat must open a shell on the daemon host to change
 
 **In scope for MVP:** models, session limits, memory, search on/off and backend, sub-agents, scheduling, skill sync, log level, log retention, and the on/off and mention settings of the chat channels.
 
-**Out of scope:** secrets, providers, tool authorization, access lists and audiences, exposure, MCP servers, network destinations, `WebChannel` itself, and per-user identity in the page.
+**With a separate permission of the link:** providers (`AllowProviders`), and all settings that can give control of the host (`AllowHostSettings`): tool authorization, access lists and audiences, exposure, MCP servers, skill sources, and webhooks. Stored secrets are write-only.
+
+**Out of scope:** `WebChannel` itself, OAuth sign-in, and per-user identity in the page.
 
 ## Capabilities
 

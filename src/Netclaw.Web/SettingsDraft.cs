@@ -95,9 +95,22 @@ public sealed class SettingsDraft
     /// <summary>Returns the default of the schema as text, or null.</summary>
     public static string? Default(JsonObject schema) => schema["default"] is { } value ? ToText(value) : null;
 
-    /// <summary>Returns the text in the input. An empty text means that the file does not have the setting.</summary>
+    /// <summary>Returns the text in the input. An empty text means that the file does not have the setting, or an empty list.</summary>
     public string Text(IReadOnlyList<string> path)
-        => _edits.TryGetValue(Key(path), out var edit) ? edit.Text : StoredText(path);
+        => _edits.TryGetValue(Key(path), out var edit) ? edit.Text ?? string.Empty : StoredText(path);
+
+    /// <summary>False when the default applies. Only a list needs this, because an empty list is also a value.</summary>
+    public bool IsSet(IReadOnlyList<string> path)
+        => _edits.TryGetValue(Key(path), out var edit) ? edit.Text is not null : Find(path) is not null;
+
+    /// <summary>Removes the value, so the default applies.</summary>
+    public void UseDefault(IReadOnlyList<string> path, JsonObject schema)
+    {
+        if (Find(path) is null)
+            _edits.Remove(Key(path));
+        else
+            _edits[Key(path)] = new Edit(path, schema, null);
+    }
 
     public void Set(IReadOnlyList<string> path, JsonObject schema, string? text)
     {
@@ -117,7 +130,16 @@ public sealed class SettingsDraft
 
     public IReadOnlyList<string> Entries(IReadOnlyList<string> path)
     {
-        var stored = Find(path) is JsonObject entries ? entries.Select(entry => entry.Key) : [];
+        var stored = Find(path) is JsonObject entries ? entries.Select(entry => entry.Key).ToList() : [];
+        // The daemon does not send a secret, so an entry that has only secrets is known by their names.
+        var prefix = string.Join(':', path) + ':';
+        stored.AddRange(_storedSecrets
+            .Where(secret => secret.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(secret => secret[prefix.Length..].Split(':')[0])
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Except(stored, StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.Ordinal)
+            .ToList());
         var added = _added.Values.Where(entry => IsBelow(entry, path)).Select(entry => entry[^1]);
         return stored.Where(name => !_removed.ContainsKey(Key([.. path, name])))
             .Concat(added)
@@ -157,8 +179,11 @@ public sealed class SettingsDraft
 
     private static string? ToJson(Edit edit)
     {
-        if (string.IsNullOrWhiteSpace(edit.Text))
+        if (edit.Text is null)
             return null;
+        // A missing access list can mean "all", so a cleared list must stay a list.
+        if (string.IsNullOrWhiteSpace(edit.Text))
+            return Kind(edit.Schema) == SettingKind.Lines ? "[]" : null;
 
         var text = edit.Text.Trim();
         JsonNode? value = Kind(edit.Schema) switch
@@ -211,5 +236,5 @@ public sealed class SettingsDraft
     private static JsonObject Parse(string? json)
         => JsonNode.Parse(json ?? "null") as JsonObject ?? throw new FormatException("The daemon sent settings that are not a JSON object.");
 
-    private sealed record Edit(IReadOnlyList<string> Path, JsonObject Schema, string Text);
+    private sealed record Edit(IReadOnlyList<string> Path, JsonObject Schema, string? Text);
 }

@@ -427,9 +427,9 @@
         {"file": "SubAgents/ChildRunPark.cs", "from": "// <child-resume-gate>", "before": "// </child-resume-gate>"},
         {"file": "Sessions/Handlers/SessionExecutionLifetime.cs", "from": "// <child-drain-wait>", "before": "// </child-drain-wait>"} ] } ] },
   { "id": "web-link", "group": "child-consent",
-    "why": "standalone-web-chat D2 and D4: a web message carries Personal audience, so it opens no shared channel session, and a web chat gets no approval without AllowApprovals. web-daemon-configuration D2 and D3: the page reads and changes only open settings, and only with AllowConfiguration. D7: a stored provider key is never sent, and a new address does not get it. multiple-web-links D3 and D4: a link opens only its own chats without AllowLocalChats, and denies only its own prompts. web-chat-attachments D3 and D4: the page reads only a file that the agent attached in the open chat, and only with AllowAttachments.",
+    "why": "standalone-web-chat D2 and D4: a web message carries Personal audience, so it opens no shared channel session, and a web chat gets no approval without AllowApprovals. web-daemon-configuration D2 and D3: the page reads and changes only open settings, and only with AllowConfiguration. D7 and D8: a stored key is never sent, a new address does not get it, and each permission opens only its own sections. multiple-web-links D3 and D4: a link opens only its own chats without AllowLocalChats, and denies only its own prompts. web-chat-attachments D3 and D4: the page reads only a file that the agent attached in the open chat, and only with AllowAttachments.",
     "runs": [
-      {"output": "web-link", "project": "Netclaw.Daemon", "tests": "Netclaw.Actors.MutationTests", "config": "stryker-config.json", "total": 39, "skip": ["Ignored", "CompileError"], "match": "lines", "insideTargets": true, "targets": [
+      {"output": "web-link", "project": "Netclaw.Daemon", "tests": "Netclaw.Actors.MutationTests", "config": "stryker-config.json", "total": 43, "skip": ["Ignored", "CompileError"], "match": "lines", "insideTargets": true, "targets": [
         {"file": "WebLink/WebLinkPolicy.cs", "from": "// <web-link-session>", "before": "// </web-link-session>"},
         {"file": "WebLink/WebLinkPolicy.cs", "from": "// <web-link-prompt>", "before": "// </web-link-prompt>"},
         {"file": "WebLink/WebLinkPolicy.cs", "from": "// <web-link-file>", "before": "// </web-link-file>"},
@@ -438,6 +438,7 @@
         {"file": "WebLink/WebLinkSettings.cs", "from": "// <web-link-read-gate>", "before": "// </web-link-read-gate>"},
         {"file": "WebLink/WebLinkSettings.cs", "from": "// <web-link-save-gate>", "before": "// </web-link-save-gate>"},
         {"file": "WebLink/OpenSettingsSchema.cs", "from": "// <web-link-secret-value>", "before": "// </web-link-secret-value>"},
+        {"file": "WebLink/WebLinkSettings.cs", "from": "// <web-link-permissions>", "before": "// </web-link-permissions>"},
         {"file": "WebLink/WebLinkSettings.cs", "from": "// <web-link-secret-destination>", "before": "// </web-link-secret-destination>"},
         {"file": "WebLink/WebLinkPrompts.cs", "from": "// <web-link-prompts-read-gate>", "before": "// </web-link-prompts-read-gate>"},
         {"file": "WebLink/WebLinkPrompts.cs", "from": "// <web-link-prompts-save-gate>", "before": "// </web-link-prompts-save-gate>"} ] } ] },

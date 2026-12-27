@@ -11,28 +11,32 @@
     },
     "Slack": {
       "x-web-editable": true,
+      "x-web-secret-properties": {
+        "BotToken": { "x-web-permission": "AllowHostSettings", "description": "Bot token (xoxb-...). Stored in secrets.json." },
+        "AppToken": { "x-web-permission": "AllowHostSettings", "description": "App token (xapp-...) for socket mode. Stored in secrets.json." }
+      },
       "type": "object",
       "properties": {
         "Enabled": { "type": "boolean" },
-        "SocketMode": { "x-web-editable": false, "type": "boolean" },
-        "DefaultChannelId": { "x-web-editable": false, "type": ["string", "null"] },
-        "DefaultChannelName": { "x-web-editable": false, "type": ["string", "null"] },
+        "SocketMode": { "type": "boolean" },
+        "DefaultChannelId": { "type": ["string", "null"] },
+        "DefaultChannelName": { "type": ["string", "null"] },
         "MentionOnly": { "type": "boolean" },
-        "AllowDirectMessages": { "x-web-editable": false, "type": "boolean" },
+        "AllowDirectMessages": { "x-web-permission": "AllowHostSettings", "type": "boolean" },
         "MentionRequiredInDm": { "type": "boolean" },
         "MentionRequiredInThreadByChannel": { "type": "object", "additionalProperties": { "type": "boolean" } },
         "AllowedChannelIds": {
-          "x-web-editable": false,
+          "x-web-permission": "AllowHostSettings",
           "type": "array",
           "items": { "type": "string" }
         },
         "AllowedUserIds": {
-          "x-web-editable": false,
+          "x-web-permission": "AllowHostSettings",
           "type": "array",
           "items": { "type": "string" }
         },
         "ChannelAudiences": {
-          "x-web-editable": false,
+          "x-web-permission": "AllowHostSettings",
           "type": "object",
           "description": "Per-channel audience overrides. Keys are channel IDs or 'dm'. Values are 'personal', 'team', or 'public'.",
           "additionalProperties": {
@@ -45,26 +49,29 @@
     },
     "Discord": {
       "x-web-editable": true,
+      "x-web-secret-properties": {
+        "BotToken": { "x-web-permission": "AllowHostSettings", "description": "Bot token. Stored in secrets.json." }
+      },
       "type": "object",
       "properties": {
         "Enabled": { "type": "boolean" },
-        "DefaultChannelId": { "x-web-editable": false, "type": ["string", "null"] },
-        "AllowDirectMessages": { "x-web-editable": false, "type": "boolean" },
+        "DefaultChannelId": { "type": ["string", "null"] },
+        "AllowDirectMessages": { "x-web-permission": "AllowHostSettings", "type": "boolean" },
         "MentionOnly": { "type": "boolean", "default": true },
         "MentionRequiredInDm": { "type": "boolean", "default": false },
         "MentionRequiredInThreadByChannel": { "type": "object", "additionalProperties": { "type": "boolean" } },
         "AllowedChannelIds": {
-          "x-web-editable": false,
+          "x-web-permission": "AllowHostSettings",
           "type": "array",
           "items": { "type": "string" }
         },
         "AllowedUserIds": {
-          "x-web-editable": false,
+          "x-web-permission": "AllowHostSettings",
           "type": "array",
           "items": { "type": "string" }
         },
         "ChannelAudiences": {
-          "x-web-editable": false,
+          "x-web-permission": "AllowHostSettings",
           "type": "object",
           "description": "Per-channel audience overrides. Keys are channel IDs or 'dm'. Values are 'personal', 'team', or 'public'.",
           "additionalProperties": {
@@ -77,28 +84,31 @@
     },
     "Mattermost": {
       "x-web-editable": true,
+      "x-web-secret-properties": {
+        "BotToken": { "x-web-permission": "AllowHostSettings", "description": "Bot token. Stored in secrets.json." }
+      },
       "type": "object",
       "properties": {
         "Enabled": { "type": "boolean" },
-        "ServerUrl": { "x-web-editable": false, "type": ["string", "null"], "format": "uri", "description": "Base URL of the Mattermost server (e.g. https://mm.example.com)." },
-        "CallbackUrl": { "x-web-editable": false, "type": ["string", "null"], "format": "uri", "description": "URL that Mattermost can reach for interactive button callbacks (e.g. http://netclaw-host:5199/api/mattermost/actions). When unset, approvals use the text-reply fallback." },
-        "DefaultChannelId": { "x-web-editable": false, "type": ["string", "null"] },
-        "AllowDirectMessages": { "x-web-editable": false, "type": "boolean" },
+        "ServerUrl": { "x-web-permission": "AllowHostSettings", "x-web-destination": true, "type": ["string", "null"], "format": "uri", "description": "Base URL of the Mattermost server (e.g. https://mm.example.com)." },
+        "CallbackUrl": { "x-web-permission": "AllowHostSettings", "type": ["string", "null"], "format": "uri", "description": "URL that Mattermost can reach for interactive button callbacks (e.g. http://netclaw-host:5199/api/mattermost/actions). When unset, approvals use the text-reply fallback." },
+        "DefaultChannelId": { "type": ["string", "null"] },
+        "AllowDirectMessages": { "x-web-permission": "AllowHostSettings", "type": "boolean" },
         "MentionOnly": { "type": "boolean", "default": true },
         "MentionRequiredInDm": { "type": "boolean", "default": false },
         "MentionRequiredInThreadByChannel": { "type": "object", "additionalProperties": { "type": "boolean" } },
         "AllowedChannelIds": {
-          "x-web-editable": false,
+          "x-web-permission": "AllowHostSettings",
           "type": "array",
           "items": { "type": "string" }
         },
         "AllowedUserIds": {
-          "x-web-editable": false,
+          "x-web-permission": "AllowHostSettings",
           "type": "array",
           "items": { "type": "string" }
         },
         "ChannelAudiences": {
-          "x-web-editable": false,
+          "x-web-permission": "AllowHostSettings",
           "type": "object",
           "description": "Per-channel audience overrides. Keys are channel IDs or 'dm'. Values are 'personal', 'team', or 'public'.",
           "additionalProperties": {
@@ -134,6 +144,8 @@
       "additionalProperties": true
     },
     "Telemetry": {
+      "x-web-editable": true,
+      "x-web-permission": "AllowHostSettings",
       "type": "object",
       "properties": {
         "Enabled": { "type": "boolean" },
@@ -288,7 +300,6 @@
           "description": "Legacy root-level alias for Session.Tuning.MaxToolSchemaWarnChars."
         },
         "Tuning": {
-          "x-web-editable": false,
           "type": "object",
           "description": "Internal tuning constants. Not part of the documented operator surface.",
           "properties": {
@@ -374,6 +385,8 @@
       "additionalProperties": false
     },
     "Security": {
+      "x-web-editable": true,
+      "x-web-permission": "AllowHostSettings",
       "type": "object",
       "description": "Trust-context security policy defaults.",
       "properties": {
@@ -393,6 +406,8 @@
       "additionalProperties": false
     },
     "Tools": {
+      "x-web-editable": true,
+      "x-web-permission": "AllowHostSettings",
       "type": "object",
       "properties": {
         "ShellMode": {
@@ -687,12 +702,11 @@
           "description": "Search backend identifier."
         },
         "BraveApiKey": {
-          "x-web-editable": false,
+          "x-web-secret": true,
           "type": ["string", "null"],
           "description": "Brave Search API key. Required when Backend is Brave. Stored in secrets.json."
         },
         "SearXngEndpoint": {
-          "x-web-editable": false,
           "type": ["string", "null"],
           "description": "SearXNG instance base URL. Required when Backend is SearXng."
         }
@@ -713,10 +727,13 @@
       "additionalProperties": false
     },
     "ExternalSkills": {
+      "x-web-editable": true,
+      "x-web-permission": "AllowHostSettings",
       "type": "object",
       "description": "External skill directory sources (Claude Code, Open Code, custom paths).",
       "properties": {
         "Sources": {
+          "x-web-key": "Name",
           "type": "array",
           "description": "Ordered list of external skill sources. Precedence follows list order; native Netclaw skills always win.",
           "items": {
@@ -754,6 +771,8 @@
       "additionalProperties": false
     },
     "SkillFeeds": {
+      "x-web-editable": true,
+      "x-web-permission": "AllowHostSettings",
       "type": "object",
       "description": "Private skill server feeds. Skills are synced from these servers at startup and periodically.",
       "properties": {
@@ -765,6 +784,7 @@
           "description": "How often (in minutes) to re-check feeds for updated skills. 0 disables periodic sync."
         },
         "Feeds": {
+          "x-web-key": "Name",
           "type": "array",
           "description": "Ordered list of skill server feeds. Earlier feeds win on name collisions.",
           "items": {
@@ -776,11 +796,13 @@
                 "description": "Unique feed identifier (used as directory name). Lowercase alphanumeric and hyphens."
               },
               "Url": {
+                "x-web-destination": true,
                 "type": "string",
                 "format": "uri",
                 "description": "Skill server base URL (e.g., https://skills.corp.com)."
               },
               "ApiKey": {
+                "x-web-secret": true,
                 "type": ["string", "null"],
                 "description": "Optional Bearer token for authenticated access. Supports ENC: prefix."
               },
@@ -832,6 +854,8 @@
       "additionalProperties": false
     },
     "Notifications": {
+      "x-web-editable": true,
+      "x-web-permission": "AllowHostSettings",
       "type": "object",
       "description": "Operational alert notification configuration.",
       "properties": {
@@ -866,6 +890,8 @@
       "additionalProperties": false
     },
     "Webhooks": {
+      "x-web-editable": true,
+      "x-web-permission": "AllowHostSettings",
       "type": "object",
       "description": "Inbound webhook feature settings. Individual route definitions live under ~/.netclaw/config/webhooks/*.json.",
       "properties": {
@@ -917,6 +943,8 @@
       "additionalProperties": true
     },
     "Daemon": {
+      "x-web-editable": true,
+      "x-web-permission": "AllowHostSettings",
       "type": "object",
       "description": "Daemon network and exposure configuration.",
       "properties": {
@@ -1011,6 +1039,11 @@
                 "default": false,
                 "description": "Permit the web chat to change the model providers and to set their API keys. It also needs AllowConfiguration."
               },
+              "AllowHostSettings": {
+                "type": "boolean",
+                "default": false,
+                "description": "Permit the web chat to change the settings that can give control of this host: security, tools, MCP servers, skill sources, exposure, webhooks, and the access of the channels. It also needs AllowConfiguration."
+              },
               "AllowLocalChats": {
                 "type": "boolean",
                 "default": false,
@@ -1029,6 +1062,8 @@
       "additionalProperties": false
     },
     "Workspaces": {
+      "x-web-editable": true,
+      "x-web-permission": "AllowHostSettings",
       "type": "object",
       "description": "Project workspace configuration.",
       "properties": {
@@ -1040,9 +1075,14 @@
       "additionalProperties": false
     },
     "McpServers": {
+      "x-web-editable": true,
+      "x-web-permission": "AllowHostSettings",
       "type": "object",
       "description": "MCP server profiles keyed by name.",
       "additionalProperties": {
+        "x-web-secret-properties": {
+          "OAuthClientSecret": { "description": "OAuth client secret. Stored in secrets.json." }
+        },
         "type": "object",
         "properties": {
           "Transport": {
@@ -1055,14 +1095,14 @@
             "type": ["array", "null"],
             "items": { "type": "string" }
           },
-          "Url": { "type": ["string", "null"], "format": "uri" },
+          "Url": { "x-web-destination": true, "type": ["string", "null"], "format": "uri" },
           "EnvironmentVariables": {
             "type": ["object", "null"],
-            "additionalProperties": { "type": "string" }
+            "additionalProperties": { "x-web-secret": true, "type": "string" }
           },
           "Headers": {
             "type": ["object", "null"],
-            "additionalProperties": { "type": "string" }
+            "additionalProperties": { "x-web-secret": true, "type": "string" }
           },
           "Enabled": { "type": "boolean", "default": true },
           "GrantCategory": { "type": ["string", "null"] },
@@ -1080,11 +1120,11 @@
       "type": "object",
       "description": "One notification webhook. Url is optional here because secrets.json can supply it; the daemon stops at startup when no source does.",
       "properties": {
-        "Url": { "type": "string", "format": "uri" },
-        "Name": { "type": ["string", "null"], "description": "Old list shape only. The key names the webhook in the keyed shape." },
+        "Url": { "x-web-secret": true, "x-web-destination": true, "type": "string", "format": "uri", "description": "Address of the webhook. It can hold a secret, so it is stored in secrets.json." },
+        "Name": { "x-web-editable": false, "type": ["string", "null"], "description": "Old list shape only. The key names the webhook in the keyed shape." },
         "Headers": {
           "type": ["object", "null"],
-          "additionalProperties": { "type": "string" }
+          "additionalProperties": { "x-web-secret": true, "type": "string" }
         },
         "Format": {
           "type": "string",

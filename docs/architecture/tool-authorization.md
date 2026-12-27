@@ -1073,15 +1073,18 @@ cannot answer a prompt of the link `work` without them, also when `home` shows t
 a link only the chats with its name in the session ID, unless `AllowLocalChats` is `true`. This covers the operations
 of the link only. The tools of each link have Operator authority, and they can read files of other chats.
 
-The page can also change settings when `AllowConfiguration` of its link is `true`. This gives it no tool authority.
+The page can also change settings when `AllowConfiguration` of its link is `true`. This alone gives it no tool authority.
 [`OpenSettingsSchema`](../../src/Netclaw.Daemon/WebLink/OpenSettingsSchema.cs) owns the decision for each path, and
 [`WebLinkSettings`](../../src/Netclaw.Daemon/WebLink/WebLinkSettings.cs) applies it. `Tools`, `Security`, `McpServers`,
-`Daemon`, `WebChannel`, and the access lists of the channels are closed. `Providers` needs also `AllowProviders` of the link. A
-model server gives no tool authority, but it selects the tool calls, so approvals and tool permissions stay closed. A
-stored key is write-only, and a new address needs a new key. Only the host changes a link: no operation of
-the link contract does it, and hard deny refuses `netclaw web join` and `netclaw web leave` in a session. An invalid
+`Daemon`, and the access lists of the channels need also `AllowHostSettings` of the link. That permission gives the
+server control of the host: it can widen each audience profile, set an approval mode to `Auto`, and add an MCP server that
+runs a command. The next start of the daemon applies the change. `Providers` needs also `AllowProviders` of the link. A
+model server gives no tool authority, but it selects the tool calls, so tool permissions have their own permission. A
+stored key is write-only, and a new address needs a new key. `WebChannel` is closed with each permission: no operation of
+the link contract changes a link, and hard deny refuses `netclaw web join` and `netclaw web leave` in a session. An invalid
 example: a breached server with `AllowConfiguration` sends `AllowApprovals` for its own link. The daemon refuses the
-complete save. The same setting
+complete save. A valid example: with `AllowHostSettings`, the operator sets the override of `file_write` to `Approval`.
+`AllowConfiguration` also
 opens the prompt files `SOUL.md`, `AGENTS.md`, and `TOOLING.md`. They change what the agent tries to do, but no
 authorization context reads them. The testable rule is in the
 `web-daemon-configuration` capability of the change with the same name.

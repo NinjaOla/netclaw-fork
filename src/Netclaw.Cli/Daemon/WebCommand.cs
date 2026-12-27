@@ -115,6 +115,7 @@ internal static class WebCommand
             return Fail(cli, "Answer y or n.");
 
         var allowProviders = false;
+        var allowHostSettings = false;
         if (allowConfiguration)
         {
             cli.Output.WriteLine("The configuration page can also change the model providers and set their API keys. It cannot");
@@ -123,6 +124,13 @@ internal static class WebCommand
             if (await ReadConsentAsync(cli, cancellationToken) is not { } providers)
                 return Fail(cli, "Answer y or n.");
             allowProviders = providers;
+
+            cli.Output.WriteLine("The configuration page can also change the security, the tools, the MCP servers, and the access of");
+            cli.Output.WriteLine("the channels. A person who controls the web server can then run commands on this host.");
+            cli.Output.Write("Permit host settings from the page? [y/N]: ");
+            if (await ReadConsentAsync(cli, cancellationToken) is not { } hostSettings)
+                return Fail(cli, "Answer y or n.");
+            allowHostSettings = hostSettings;
         }
 
         var token = await EnrollAsync(cli, url, fingerprint, new WebLinkEnrollRequest(code, name), cancellationToken);
@@ -142,6 +150,7 @@ internal static class WebCommand
         Set(section, nameof(WebLinkConfig.AllowApprovals), allowApprovals);
         Set(section, nameof(WebLinkConfig.AllowConfiguration), allowConfiguration);
         Set(section, nameof(WebLinkConfig.AllowProviders), allowProviders);
+        Set(section, nameof(WebLinkConfig.AllowHostSettings), allowHostSettings);
         Set(section, nameof(WebLinkConfig.AllowLocalChats), allowLocalChats);
         ConfigFileHelper.WriteConfigFile(cli.Paths.NetclawConfigPath, config);
 
@@ -153,6 +162,7 @@ internal static class WebCommand
         cli.Output.WriteLine($"Approvals from the page: {Describe(allowApprovals)}");
         cli.Output.WriteLine($"Configuration from the page: {Describe(allowConfiguration)}");
         cli.Output.WriteLine($"Provider changes from the page: {Describe(allowProviders)}");
+        cli.Output.WriteLine($"Host settings from the page: {Describe(allowHostSettings)}");
         cli.Output.WriteLine($"All local chats in the page: {Describe(allowLocalChats)}");
         // The join does not ask, because the default is on. It keeps the value of a link that it replaces.
         var allowAttachments = WebChannelConfigValidator.Bind(ReadEffective(cli.Paths)).Links[linkName].AllowAttachments;
@@ -300,6 +310,7 @@ internal static class WebCommand
             cli.Output.WriteLine($"  approvals:   {Describe(link.Config.AllowApprovals)}");
             cli.Output.WriteLine($"  settings:    {Describe(link.Config.AllowConfiguration)}");
             cli.Output.WriteLine($"  providers:   {Describe(link.Config is { AllowConfiguration: true, AllowProviders: true })}");
+            cli.Output.WriteLine($"  host:        {Describe(link.Config is { AllowConfiguration: true, AllowHostSettings: true })}");
             cli.Output.WriteLine($"  local chats: {Describe(link.Config.AllowLocalChats)}");
             cli.Output.WriteLine($"  attachments: {Describe(link.Config.AllowAttachments)}");
             cli.Output.WriteLine($"  link:        {connector?.Status ?? "unknown"}");

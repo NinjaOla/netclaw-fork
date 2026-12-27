@@ -36,6 +36,7 @@ public sealed class SettingsDraftTests
     [InlineData("Count", "3", " 7 ", "7")]
     [InlineData("Ratio", "0.5", "0.25", "0.25")]
     [InlineData("Tags", "a\nb", "a\r\n\n c ", "[\"a\",\"c\"]")]
+    [InlineData("Tags", "a\nb", "", "[]")]
     [InlineData("Name", "", "x \"y\"", "\"x \\u0022y\\u0022\"")]
     [InlineData("Count", "3", "", null)]
     public void Text_becomes_the_json_type_of_the_schema(string name, string shown, string typed, string? json)
@@ -82,6 +83,31 @@ public sealed class SettingsDraftTests
         Assert.Null(_draft.Add(items, "old"));
         Assert.False(_draft.HasChanges);
         Assert.Equal("2", _draft.Text(["Future", "Items", "old", "Size"]));
+    }
+
+    [Fact]
+    public void Default_of_a_list_is_not_an_empty_list()
+    {
+        var schema = (JsonObject)_draft.Schema["properties"]!["Future"]!["properties"]!["Tags"]!;
+        Assert.True(_draft.IsSet(["Future", "Tags"]));
+        _draft.UseDefault(["Future", "Tags"], schema);
+
+        Assert.Equal((false, ""), (_draft.IsSet(["Future", "Tags"]), _draft.Text(["Future", "Tags"])));
+        Assert.Null(Assert.Single(_draft.GetChanges()).Json);
+        _draft.Set(["Future", "Tags"], schema, "a\nb");
+        Assert.False(_draft.HasChanges);
+    }
+
+    [Fact]
+    public void Entry_that_has_only_secrets_is_shown()
+    {
+        var draft = new SettingsDraft(new WebLinkConfiguration(
+            "r1", """{"properties":{"Hooks":{"type":"object"}}}""", """{"Hooks":{"a":{}}}""", [], ["hooks:A:Url", "Hooks:b:Headers:X", "Hooks:b:Url"], null));
+
+        Assert.Equal(["a", "b"], draft.Entries(["Hooks"]));
+        Assert.Equal(["X"], draft.Entries(["Hooks", "b", "Headers"]));
+        draft.Remove(["Hooks", "b"]);
+        Assert.Equal(["a"], draft.Entries(["Hooks"]));
     }
 
     [Fact]

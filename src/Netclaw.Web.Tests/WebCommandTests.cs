@@ -41,10 +41,12 @@ public sealed class WebCommandTests : IAsyncLifetime
     [InlineData("home\ny\nn\n", "home", true, false, false)]
     [InlineData("\n\nyes\n", "web", false, true, false)]
     [InlineData("\n\ny\n\ny\n", "web", false, true, false, true)]
+    [InlineData("\n\ny\n\n\ny\n", "web", false, true, false, false, true)]
     [InlineData("\n\n\ny", "web", false, false, true)]
     [InlineData("\n\n\n", "web", false, false, false)]
     public async Task Join_saves_a_link_that_the_daemon_accepts(
-        string answers, string linkName, bool allowApprovals, bool allowConfiguration, bool allowLocalChats, bool allowProviders = false)
+        string answers, string linkName, bool allowApprovals, bool allowConfiguration, bool allowLocalChats, bool allowProviders = false,
+        bool allowHostSettings = false)
     {
         // A different letter case in the file must not give a second key, which would stop the daemon.
         await File.WriteAllTextAsync(
@@ -58,7 +60,7 @@ public sealed class WebCommandTests : IAsyncLifetime
         var (name, link) = Assert.Single(WebChannelConfigValidator.Bind(configuration).EnabledLinks());
         Assert.Equal(linkName, name);
         Assert.Equal((allowApprovals, allowConfiguration, allowLocalChats), (link.AllowApprovals, link.AllowConfiguration, link.AllowLocalChats));
-        Assert.Equal(allowProviders, link.AllowProviders);
+        Assert.Equal((allowProviders, allowHostSettings), (link.AllowProviders, link.AllowHostSettings));
         Assert.True(link.AllowAttachments);
         Assert.Contains("Files to and from the page: permitted", result.Output);
         Assert.Equal(Url, link.Url);

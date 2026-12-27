@@ -56,7 +56,7 @@ public sealed class WebChannelConfigValidatorTests
     {
         var link = new WebLinkConfig();
         Assert.Equal((false, false, false, false),
-            (link.AllowApprovals, link.AllowConfiguration, link.AllowProviders, link.AllowLocalChats));
+            (link.AllowApprovals, link.AllowConfiguration, link.AllowProviders || link.AllowHostSettings, link.AllowLocalChats));
         Assert.True(link.AllowAttachments);
     }
 

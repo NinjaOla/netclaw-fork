@@ -62,6 +62,12 @@ public sealed class WebLinkConfig
     public bool AllowProviders { get; set; }
 
     /// <summary>
+    /// Permits the web server to change the settings that can give control of this host, for example MCP servers and tool
+    /// permissions. It also needs <see cref="AllowConfiguration"/>. No permission opens the links themselves.
+    /// </summary>
+    public bool AllowHostSettings { get; set; }
+
+    /// <summary>
     /// Permits the web server to list and open all local chats: those of the terminal and of the other links.
     /// Without it, the server has only the chats that started through this link.
     /// </summary>

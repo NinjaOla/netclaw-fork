@@ -728,6 +728,7 @@ port for a link. `netclaw web join` adds a link and its token, and
         "AllowApprovals": true,
         "AllowConfiguration": false,
         "AllowProviders": false,
+        "AllowHostSettings": false,
         "AllowLocalChats": false,
         "AllowAttachments": true
       }
@@ -749,13 +750,21 @@ The key is the name of the link: 1 to 32 lowercase letters, digits, or `-`. The 
 | `AllowApprovals` | bool | `false` | Permits the page to answer approval prompts of its own chats. With `false`, the daemon denies such a call at once. |
 | `AllowConfiguration` | bool | `false` | Permits the page to read and change the settings that the schema marks with `x-web-editable`. Each save restarts the daemon. It also permits the page to change `SOUL.md`, `AGENTS.md`, and `TOOLING.md`. |
 | `AllowProviders` | bool | `false` | Permits the page to add, change, and remove model providers and to set their API keys. It also needs `AllowConfiguration`. The page cannot read a stored key. |
+| `AllowHostSettings` | bool | `false` | Permits the page to change the settings that can give control of the host: security, tools, MCP servers, skill sources, exposure, webhooks, telemetry, workspaces, and the tokens and access lists of the channels. It also needs `AllowConfiguration`. |
 | `AllowLocalChats` | bool | `false` | Permits the page to list and open all local chats: those of the terminal and of the other links. With `false`, the page has only the chats that started through this link. |
 | `AllowAttachments` | bool | `true` | Permits the page to send files to its chats, and to download files that the agent attached in an open chat. The limits of `Tools.AudienceProfiles.Personal.ChannelAttachments` apply to files from the page. |
 
 The annotation `x-web-editable` in `netclaw-config.v1.schema.json` opens a schema node to the page. A node inherits
 the value of its parent, and a new section is closed. The page builds its form from the schema, so a new property of
-an open section needs no page code. Close a property that holds a secret, grants authority, runs code, or names a
-network destination.
+an open section needs no page code. These annotations limit an open node:
+
+| Annotation | Effect |
+|------------|--------|
+| `x-web-permission` | The link needs this permission also: `AllowProviders` or `AllowHostSettings`. Use it for a setting that grants authority, runs code, or names a network destination. |
+| `x-web-secret` | The page can set the value and cannot read it. On the value of a map, the page gets the names. |
+| `x-web-secret-properties` | Adds secrets that only `secrets.json` can hold, for example a bot token. |
+| `x-web-destination` | A new value deletes the stored secrets of the same object and needs a new one. |
+| `x-web-key` | The property that names each entry of a list of objects. The page shows the list as named entries. |
 
 ### Web Chat Server
 

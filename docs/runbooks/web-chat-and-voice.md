@@ -150,9 +150,37 @@ another model server. That model can also use each tool that needs no approval.
 - A provider that a model uses cannot be removed.
 - An OAuth sign-in and `VendorOptions` need `netclaw provider` on the daemon host.
 
+### Change the host settings in a page
+
+Caution: a person who controls the web server can then run commands on this host. An MCP
+server is a command, and such a command can also change the links in `netclaw.json`.
+
+`AllowHostSettings` of a link opens the settings that can give control of the host. It also
+needs `AllowConfiguration`. It is off by default. The settings are:
+
+- `Security`, `Tools`, `McpServers`, `Daemon`, `ExternalSkills`, `SkillFeeds`, `Notifications`,
+  `Webhooks`, `Telemetry`, and `Workspaces`
+- the tokens, addresses, direct messages, allowed users and channels, and audiences of Slack,
+  Discord, and Mattermost
+
+Some rules apply to these settings:
+
+- A cleared list is saved as an empty list. For a list of allowed tools, this permits none. To
+  remove the list, select **Use the default**.
+- The page shows the names of stored headers and environment variables, and not their values.
+- A new address of an MCP server, a skill feed, a webhook, or Mattermost needs a new key in
+  the same save. The daemon deletes the old keys.
+- The page cannot remove an MCP server. Set `Enabled` to off, or run `netclaw mcp remove <name>`
+  on the daemon host. The command also deletes its tokens and saved approvals.
+- If `Notifications.Webhooks` is a list, run `netclaw doctor --fix` on the host first.
+
+Caution: a wrong `Daemon.Host`, `Daemon.Port`, or `Daemon.ExposureMode` can stop the daemon.
+You must then correct `netclaw.json` on the host.
+
 A page cannot show or change the links, and the agent cannot run `netclaw web join` or
 `netclaw web leave`. To change the permissions of a link, join again on the daemon host, or
-edit `netclaw.json` there. Thus a breached web server cannot give itself a permission.
+edit `netclaw.json` there. Thus a page cannot give itself a permission. This does not
+limit a server with `AllowHostSettings`, because it can run commands on the host.
 
 Caution: the links do not separate persons who do not trust each other. Each link has
 Operator tools, and those tools can read files of other chats. Use a separate daemon
@@ -174,9 +202,10 @@ The daemon checks the values before it writes `netclaw.json`. If it refuses one,
 saves nothing, and the page shows the reason. A save keeps all other keys, but it
 removes the comments of the file.
 
-The page does not show each setting. Secrets, providers, tool permissions, access
-lists, network addresses, and the link itself stay on the daemon. Change them there
-with `netclaw config`, `netclaw provider`, and `netclaw secrets`. A field is locked when an
+The page shows only the settings that the link permits. Providers need `AllowProviders`, and
+the settings with control of the host need `AllowHostSettings`. The links, OAuth tokens,
+`VendorOptions`, and the old names of `Session.Tuning` do not show. No page can read a stored
+secret. For a search backend, enter its address or key in the same save. A field is locked when an
 environment variable or `secrets.json` supplies its value.
 
 ### Prompt files

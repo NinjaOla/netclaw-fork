@@ -36,4 +36,15 @@ public sealed class SearchConfig
     /// </summary>
     [ConfigValue(Key = "Search.SearXngEndpoint", PersistTo = ConfigPersistStore.NetclawJson)]
     public string? SearXngEndpoint { get; set; }
+
+    /// <summary>Returns the name of the setting that the selected backend needs and that has no usable value, or null.</summary>
+    public string? FindMissingSetting()
+        => this switch
+        {
+            { Enabled: false } => null,
+            { Backend: SearchBackend.Brave } when BraveApiKey.IsNullOrEmpty() => nameof(BraveApiKey),
+            { Backend: SearchBackend.SearXng } when !Uri.TryCreate(SearXngEndpoint, UriKind.Absolute, out var url)
+                                                    || (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps) => nameof(SearXngEndpoint),
+            _ => null
+        };
 }

@@ -134,6 +134,14 @@ public sealed class ConfigWatcherActorTests(ITestOutputHelper output) : TestKit(
             null, WatcherChangeTypes.Changed, "netclaw.json", null, "Session:IdleTimeout" },
         { "time_that_binds", "{ \"Session\": { \"IdleTimeout\": \"02:00:00\" } }",
             null, WatcherChangeTypes.Changed, "netclaw.json", null, null },
+        { "open_host_in_local_mode", "{ \"Daemon\": { \"Host\": \"0.0.0.0\" } }",
+            null, WatcherChangeTypes.Changed, "netclaw.json", null, "0.0.0.0" },
+        { "proxy_mode_without_proxy", "{ \"Daemon\": { \"Host\": \"10.0.0.5\", \"ExposureMode\": \"reverse-proxy\" } }",
+            null, WatcherChangeTypes.Changed, "netclaw.json", null, "TrustedProxies" },
+        { "telemetry_address_that_is_no_address", "{ \"Telemetry\": { \"Otlp\": { \"Endpoint\": \"collector\" } } }",
+            null, WatcherChangeTypes.Changed, "netclaw.json", null, "Telemetry:Otlp:Endpoint" },
+        { "tool_limit_that_does_not_bind", "{ \"Tools\": { \"MaxOutputChars\": \"many\" } }",
+            null, WatcherChangeTypes.Changed, "netclaw.json", null, "MaxOutputChars" },
         { "web_link_without_tls", "{ \"WebChannel\": { \"Links\": { \"home\": { \"Enabled\": true, \"Url\": \"http://10.0.0.5:5443\" } } } }",
             null, WatcherChangeTypes.Changed, "netclaw.json", null, "WebChannel.Links.home.Url" }
     };

@@ -3,6 +3,7 @@
 //      Copyright (C) 2026 - 2026 Petabridge, LLC <https://petabridge.com>
 // </copyright>
 // -----------------------------------------------------------------------
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -31,8 +32,7 @@ internal sealed class WebLinkSettings(
 
     private static readonly JsonDocumentOptions ReadOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
-    private static readonly Lazy<JsonObject> OpenSchema = new(() => OpenSettingsSchema.Load());
-    private static readonly Lazy<JsonObject> OpenSchemaWithProviders = new(() => OpenSettingsSchema.Load(nameof(WebLinkConfig.AllowProviders)));
+    private static readonly ConcurrentDictionary<string, JsonObject> OpenSchemas = new();
     private static readonly Lazy<JsonSchema> FullSchema = new(() => JsonSchema.FromText(
         EmbeddedSchemaLoader.LoadConfigSchema(EmbeddedSchemaLoader.CurrentSchemaVersion)!));
 
@@ -51,12 +51,14 @@ internal sealed class WebLinkSettings(
         {
             var bytes = ConfigReloadBaseline.ReadNetclawJson(paths);
             var schema = SchemaFor(link);
+            var values = Parse(bytes);
+            OpenSettingsSchema.ToEntries(schema, values);
             return new WebLinkConfiguration(
                 Revision(bytes),
                 schema.ToJsonString(),
-                OpenSettingsSchema.Select(schema, Parse(bytes)).ToJsonString(),
-                ReadOverriddenKeys(schema),
-                ReadKeys(schema, new ConfigurationBuilder().AddNetclawDaemonSources(paths), secrets: true),
+                OpenSettingsSchema.Select(schema, values).ToJsonString(),
+                ReadOverriddenKeys(schema, values),
+                ReadKeys(schema, values, new ConfigurationBuilder().AddNetclawDaemonSources(paths), secrets: true),
                 null);
         }
         catch (Exception ex) when (ex is InvalidDataException or JsonException)
@@ -85,6 +87,7 @@ internal sealed class WebLinkSettings(
                     return WebLinkResult.Refused("netclaw.json changed after the page read it. Load the settings again.");
 
                 var root = Parse(bytes);
+                OpenSettingsSchema.ToEntries(schema, root);
                 var outcome = changes.Any(change => OpenSettingsSchema.FindSecretOwner(schema, change.Path) is not null)
                     ? PrepareWithSecrets(schema, root, changes)
                     : Prepare(schema, root, null, changes);
@@ -130,9 +133,8 @@ internal sealed class WebLinkSettings(
     private (string? Json, string? Refusal) Prepare(
         JsonObject schema, JsonObject root, JsonObject? secrets, IReadOnlyList<WebLinkSettingChange> changes)
     {
-        var overlay = ReadOverriddenKeys(schema);
-        // A new address deletes the stored keys, so the new key comes after it.
-        foreach (var change in changes.OrderBy(change => FindSecret(schema, change) is null ? 0 : 1))
+        var overlay = ReadOverriddenKeys(schema, root);
+        foreach (var change in changes.OrderBy(change => Order(schema, change)))
         {
             var refusal = secrets is not null && OpenSettingsSchema.FindSecretOwner(schema, change.Path) is { } owner
                 ? ApplySecrets(schema, root, secrets, change, changes, owner.Path, owner.Secrets)
@@ -143,70 +145,118 @@ internal sealed class WebLinkSettings(
                 return (null, refusal);
         }
 
+        OpenSettingsSchema.ToLists(schema, root);
         var json = root.ToJsonString(WriteOptions);
-        if (!MatchesSchema(root))
-            return (null, "The result does not match the configuration schema. Run `netclaw doctor` on the computer of the daemon.");
+        if (FindSchemaError(root) is { } error)
+            return (null, error);
+        var bytes = Encoding.UTF8.GetBytes(json);
         var secretBytes = secrets is null ? null : Encoding.UTF8.GetBytes(secrets.ToJsonString());
-        return checkCandidate(Encoding.UTF8.GetBytes(json), secretBytes) is { } reason ? (null, reason) : (json, null);
+        var reason = checkCandidate(bytes, secretBytes);
+        // Startup accepts an incomplete search setup and turns the search off. Only a change of the search is refused
+        // here, so an old file with this defect does not block each other change.
+        if (reason is null && changes.Any(change => change.Path[0] == "Search"))
+            reason = CheckSearch(bytes, secretBytes);
+        return reason is null ? (json, null) : (null, reason);
     }
+
+    private string? CheckSearch(byte[] netclawJson, byte[]? secretsJson)
+    {
+        using var configuration = new ConfigurationManager();
+        using var netclaw = new MemoryStream(netclawJson, writable: false);
+        using var secrets = secretsJson is null ? null : new MemoryStream(secretsJson, writable: false);
+        if (secrets is null)
+            configuration.AddNetclawDaemonSources(paths, netclaw);
+        else
+            configuration.AddNetclawDaemonSources(paths, netclaw, secrets);
+        return (configuration.GetSection("Search").Get<SearchConfig>() ?? new SearchConfig()).FindMissingSetting() is { } missing
+            ? $"The selected search backend needs Search.{missing}. Enter it in the same save, or select a different backend."
+            : null;
+    }
+
+    // A removed key cannot go to a new address, so a removal comes first. A new address deletes the stored keys, so the
+    // new keys come after it.
+    private static int Order(JsonObject schema, WebLinkSettingChange change)
+        => OpenSettingsSchema.Find(schema, change.Path, change.Json is null) is not { } node || OpenSettingsSchema.IsDestination(node) ? 1
+            : change.Json is null ? 0
+            : OpenSettingsSchema.IsSecret(node) ? 2 : 1;
 
     private static JsonObject? FindSecret(JsonObject schema, WebLinkSettingChange change)
         => OpenSettingsSchema.Find(schema, change.Path, remove: false) is { } node && OpenSettingsSchema.IsSecret(node) ? node : null;
 
     /// <summary>Keeps the secrets of a named entry together with its address. Returns the reason of a refusal, or null.</summary>
-    private static string? ApplySecrets(
+    private string? ApplySecrets(
         JsonObject schema, JsonObject root, JsonObject secrets, WebLinkSettingChange change, IReadOnlyList<WebLinkSettingChange> changes,
         IReadOnlyList<string> owner, IReadOnlyList<string> names)
     {
         if (OpenSettingsSchema.Find(schema, change.Path, change.Json is null) is not { } node)
             return $"The web chat cannot change '{Name(change.Path)}'.";
 
-        var environment = new ConfigurationBuilder().AddEnvironmentVariables("NETCLAW_").Build().GetSection(string.Join(':', owner));
+        var environment = new ConfigurationBuilder().AddEnvironmentVariables("NETCLAW_").Build()
+            .GetSection(OpenSettingsSchema.ToKey(schema, root, owner));
         if (change.Path.Count == owner.Count)
         {
             if (environment.Exists())
                 return $"An environment variable supplies a part of '{Name(owner)}'. Remove it on the computer of the daemon.";
-            if (UsesProvider(root["Models"] ?? root[StoredName(root, "Models")], owner[^1]))
+            // `netclaw mcp remove` also deletes the OAuth tokens, the grants, and the saved approvals. A new server with this
+            // name would inherit them.
+            if (owner[0] == "McpServers")
+                return $"The page cannot remove an MCP server. Set {Name(owner)}.Enabled to false, or run `netclaw mcp remove {owner[^1]}` on the computer of the daemon.";
+            if (owner[0] == "Providers" && UsesProvider(root["Models"] ?? root[StoredName(root, "Models")], owner[^1]))
                 return $"A model uses '{Name(owner)}'. Select a different provider for the model first.";
             if (FindObject(secrets, owner.SkipLast(1)) is { } entries)
                 entries.Remove(StoredName(entries, owner[^1]));
             return null;
         }
 
-        if (OpenSettingsSchema.IsSecret(node))
-        {
-            if (environment[change.Path[^1]] is not null)
-                return $"An environment variable supplies '{Name(change.Path)}'. A change has no effect.";
-            RemoveSecrets(root, owner, [change.Path[^1]]);
-            RemoveSecrets(secrets, owner, [change.Path[^1]]);
-            if (change.Json is null)
-                return null;
-            // The text ENC: starts a value that the daemon encrypted. A page has no such value.
-            if (JsonNode.Parse(change.Json) is not JsonValue value || !value.TryGetValue<string>(out var text)
-                || string.IsNullOrWhiteSpace(text) || ISecretsProtector.IsEncrypted(text))
-                return $"{Name(change.Path)}: Enter the key as text.";
-            var target = secrets;
-            foreach (var segment in owner)
-            {
-                var key = StoredName(target, segment);
-                if (target[key] is not JsonObject child)
-                    target[key] = child = [];
-                target = child;
-            }
+        if (CheckDestination(root, secrets, schema, change, changes, node, environment, owner, names) is { } refusal)
+            return refusal;
+        return OpenSettingsSchema.IsSecret(node) ? ApplySecret(schema, root, secrets, change, environment, owner) : null;
+    }
 
-            target[change.Path[^1]] = text;
+    private string? ApplySecret(
+        JsonObject schema, JsonObject root, JsonObject secrets, WebLinkSettingChange change, IConfigurationSection environment, IReadOnlyList<string> owner)
+    {
+        if (environment[string.Join(':', change.Path.Skip(owner.Count))] is not null)
+            return $"An environment variable supplies '{Name(change.Path)}'. A change has no effect.";
+        var parent = change.Path.SkipLast(1).ToList();
+        RemoveSecrets(root, parent, [change.Path[^1]]);
+        RemoveSecrets(secrets, parent, [change.Path[^1]]);
+        if (change.Json is null)
             return null;
+        // The text ENC: starts a value that the daemon encrypted. A page has no such value.
+        if (JsonNode.Parse(change.Json) is not JsonValue value || !value.TryGetValue<string>(out var text)
+            || string.IsNullOrWhiteSpace(text) || ISecretsProtector.IsEncrypted(text))
+            return $"{Name(change.Path)}: Enter the key as text.";
+        // secrets.json can address an entry of a list only by its number, so its key stays encrypted in the entry.
+        var inList = OpenSettingsSchema.IsListEntry(schema, owner);
+        var target = inList ? root : secrets;
+        foreach (var segment in parent)
+        {
+            var key = StoredName(target, segment);
+            if (target[key] is not JsonObject child)
+                target[key] = child = [];
+            target = child;
         }
 
+        target[change.Path[^1]] = inList ? SecretsProtection.CreateProtector(paths).Protect(text) : text;
+        return null;
+    }
+
+    private static string? CheckDestination(
+        JsonObject root, JsonObject secrets, JsonObject schema, WebLinkSettingChange change, IReadOnlyList<WebLinkSettingChange> changes,
+        JsonObject node, IConfigurationSection environment, IReadOnlyList<string> owner, IReadOnlyList<string> names)
+    {
+        // An address can be a secret itself. The answer must not tell if a new one is equal to the stored one.
+        names = names.Where(name => name != change.Path[^1]).ToList();
         // Security gate: without this rule, a breached web server could send a stored key to its own address.
         // <web-link-secret-destination>
-        if (!OpenSettingsSchema.IsDestination(node) || IsStoredValue(root, change))
+        if (!OpenSettingsSchema.IsDestination(node) || (!OpenSettingsSchema.IsSecret(node) && IsStoredValue(root, change)))
             return null;
-        if (names.Any(name => environment[name] is not null))
+        if (names.Any(name => environment.GetSection(name).Exists()))
             return $"An environment variable supplies the key of '{Name(owner)}'. Change its address on the computer of the daemon.";
         if (!HasSecrets(root, owner, names) && !HasSecrets(secrets, owner, names))
             return null;
-        var hasNewSecret = changes.Any(other => other.Json is not null && FindSecret(schema, other) is not null
+        var hasNewSecret = changes.Any(other => other.Json is not null && other != change && FindSecret(schema, other) is not null
                                                 && other.Path.Take(owner.Count).SequenceEqual(owner, StringComparer.OrdinalIgnoreCase));
         if (!hasNewSecret)
             return $"'{Name(owner)}' has a stored key. Enter a key together with the new {change.Path[^1]}, so that the stored key does not go to another server.";
@@ -221,7 +271,7 @@ internal sealed class WebLinkSettings(
            && JsonNode.DeepEquals(parent[StoredName(parent, change.Path[^1])], change.Json is null ? null : JsonNode.Parse(change.Json));
 
     private static bool HasSecrets(JsonObject document, IReadOnlyList<string> owner, IReadOnlyList<string> names)
-        => FindObject(document, owner) is { } entry && names.Any(name => entry[StoredName(entry, name)] is not null);
+        => FindObject(document, owner) is { } entry && names.Any(name => entry[StoredName(entry, name)] is { } value and not JsonObject { Count: 0 });
 
     private static void RemoveSecrets(JsonObject document, IReadOnlyList<string> owner, IReadOnlyList<string> names)
     {
@@ -245,7 +295,17 @@ internal sealed class WebLinkSettings(
         => $"This daemon does not permit configuration from this web chat. Set {link.Setting(nameof(WebLinkConfig.AllowConfiguration))} to true in its netclaw.json to permit it.";
 
     private static JsonObject SchemaFor(NamedWebLink link)
-        => link.Config.AllowProviders ? OpenSchemaWithProviders.Value : OpenSchema.Value;
+    {
+        // Security gate: the schema of a link has only the sections that its permissions open.
+        // <web-link-permissions>
+        string[] permissions =
+        [
+            .. link.Config.AllowProviders ? [nameof(WebLinkConfig.AllowProviders)] : Array.Empty<string>(),
+            .. link.Config.AllowHostSettings ? [nameof(WebLinkConfig.AllowHostSettings)] : Array.Empty<string>()
+        ];
+        // </web-link-permissions>
+        return OpenSchemas.GetOrAdd(string.Join(',', permissions), _ => OpenSettingsSchema.Load(permissions));
+    }
 
     private static string? Apply(JsonObject openSchema, JsonObject root, WebLinkSettingChange change, IReadOnlyList<string> overlay)
     {
@@ -296,48 +356,41 @@ internal sealed class WebLinkSettings(
     private static string StoredName(JsonObject node, string name)
         => node.Select(entry => entry.Key).FirstOrDefault(key => string.Equals(key, name, StringComparison.OrdinalIgnoreCase)) ?? name;
 
-    private static bool MatchesSchema(JsonObject root)
+    private static string? FindSchemaError(JsonObject root)
     {
         // The daemon accepts a file without a version, so a missing version is not an error of this save.
         var candidate = root.DeepClone().AsObject();
         candidate.TryAdd("configVersion", EmbeddedSchemaLoader.CurrentSchemaVersion);
-        return FullSchema.Value.Evaluate(candidate, new EvaluationOptions { OutputFormat = OutputFormat.Flag }).IsValid;
+        var result = FullSchema.Value.Evaluate(candidate, new EvaluationOptions { OutputFormat = OutputFormat.List });
+        if (result.IsValid)
+            return null;
+        // Only the message of a missing key is safe to send. The other messages can contain a value.
+        var missing = result.Details
+            .Where(detail => detail.Errors?.ContainsKey("required") == true)
+            .Select(detail => $"{detail.InstanceLocation}: {detail.Errors!["required"]}")
+            .Distinct();
+        return string.Join(' ', ["The result does not match the configuration schema.", .. missing,
+            "If the page does not show the cause, run `netclaw doctor` on the computer of the daemon."]);
     }
 
     // A secret belongs in secrets.json, so only the environment overrides it.
-    private List<string> ReadOverriddenKeys(JsonObject schema)
+    private List<string> ReadOverriddenKeys(JsonObject schema, JsonObject entries)
     {
         var environment = new ConfigurationBuilder().AddEnvironmentVariables("NETCLAW_");
-        return ReadKeys(schema, new ConfigurationBuilder().AddNetclawJsonFile(paths.SecretsPath).AddEnvironmentVariables("NETCLAW_"), secrets: false)
-            .Concat(ReadKeys(schema, environment, secrets: true))
+        return ReadKeys(schema, entries, new ConfigurationBuilder().AddNetclawJsonFile(paths.SecretsPath).AddEnvironmentVariables("NETCLAW_"), secrets: false)
+            .Concat(ReadKeys(schema, entries, environment, secrets: true))
             .ToList();
     }
 
     // Only the names leave this method. The values can be secrets.
-    private static List<string> ReadKeys(JsonObject schema, IConfigurationBuilder sources, bool secrets)
+    private static List<string> ReadKeys(JsonObject schema, JsonObject entries, IConfigurationBuilder sources, bool secrets)
         => sources.Build()
             .AsEnumerable()
-            .Where(entry => !string.IsNullOrEmpty(entry.Value)
-                            && OpenSettingsSchema.Find(schema, SchemaPath(schema, entry.Key), remove: false) is { } node
-                            && OpenSettingsSchema.IsSecret(node) == secrets)
-            .Select(entry => entry.Key)
+            .Where(entry => !string.IsNullOrEmpty(entry.Value))
+            .Select(entry => OpenSettingsSchema.ToPath(schema, entries, entry.Key))
+            .Where(path => OpenSettingsSchema.Find(schema, path, remove: false) is { } node && OpenSettingsSchema.IsSecret(node) == secrets)
+            .Select(path => string.Join(':', path))
             .ToList();
-
-    // An environment variable can have another letter case than the schema.
-    private static List<string> SchemaPath(JsonObject schema, string key)
-    {
-        var path = new List<string>();
-        JsonObject? node = schema;
-        foreach (var segment in key.Split(':'))
-        {
-            var properties = node?["properties"] as JsonObject;
-            var name = properties is null ? segment : StoredName(properties, segment);
-            node = (properties?[name] ?? node?["additionalProperties"]) as JsonObject;
-            path.Add(name);
-        }
-
-        return path;
-    }
 
     private static JsonObject Parse(byte[]? bytes)
         => bytes is null ? [] : JsonNode.Parse(bytes, documentOptions: ReadOptions) as JsonObject

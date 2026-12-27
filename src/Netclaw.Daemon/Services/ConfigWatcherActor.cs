@@ -3,6 +3,7 @@
 //      Copyright (C) 2026 - 2026 Petabridge, LLC <https://petabridge.com>
 // </copyright>
 // -----------------------------------------------------------------------
+using System.Diagnostics;
 using System.Security.Cryptography;
 using Akka.Actor;
 using Akka.DependencyInjection;
@@ -97,6 +98,7 @@ internal sealed class ConfigCandidateCheck(
             // A webhook with no Url stops the reload, as an invalid model does.
             reason ??= NotificationsConfigValidator.Check(candidate);
             reason ??= WebChannelConfigValidator.Check(candidate);
+            reason ??= CheckTelemetry(candidate) ?? CheckExposure(candidate);
             if (reason is null)
                 BindStartupSettings(candidate);
             return reason;
@@ -112,6 +114,21 @@ internal sealed class ConfigCandidateCheck(
         }
     }
 
+    private static string? CheckTelemetry(ConfigurationManager candidate)
+    {
+        var options = candidate.GetSection(TelemetryOptions.SectionName).Get<TelemetryOptions>() ?? new TelemetryOptions();
+        return new TelemetryOptionsValidator().Validate(name: null, options) is { Failed: true } invalid ? invalid.FailureMessage : null;
+    }
+
+    // Startup stops on each of these. It also needs a paired device for a remote mode, and it makes one itself.
+    private static string? CheckExposure(ConfigurationManager candidate)
+    {
+        var config = DaemonConfig.BindFromConfiguration(candidate.GetSection("Daemon"));
+        var issue = DaemonExposureValidator.Validate(config, hasRemoteAuthenticationPath: true).FirstOrDefault()
+                    ?? DaemonExposureValidator.GetMissingRequiredProcessIssue(config, name => Process.GetProcessesByName(name).Length > 0);
+        return issue is null ? null : $"{issue.Message} {issue.Remediation}";
+    }
+
     // Startup binds these types before the host runs. A value that does not bind would stop the daemon after the
     // restart, and the watcher could not repair that. The binder names the setting in its exception.
     private static void BindStartupSettings(ConfigurationManager candidate)
@@ -122,6 +139,11 @@ internal sealed class ConfigCandidateCheck(
         _ = candidate.GetSection("SubAgents").Get<SubAgentConfig>();
         _ = candidate.GetSection("SkillSync").Get<SkillSyncConfig>();
         _ = candidate.GetSection("Scheduling").Get<SchedulingConfig>();
+        _ = candidate.GetSection("Webhooks").Get<WebhooksConfig>();
+        _ = candidate.GetSection("SkillFeeds").Get<SkillFeedsConfig>();
+        _ = candidate.GetSection("ExternalSkills").Get<ExternalSkillsConfig>();
+        _ = candidate.GetSection("McpServers").Get<Dictionary<string, McpServerEntry>>();
+        _ = PolicyConfiguration.Bind(candidate);
     }
 
     private static string FirstLine(string message)

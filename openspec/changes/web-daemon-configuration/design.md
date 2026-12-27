@@ -44,9 +44,9 @@ editable(node) = node["x-web-editable"] if present, else editable(parent), and f
 - A new property in an open section appears in the page at once.
 - A new section stays closed until its author adds the annotation. This is the one manual step, and it is in the schema, not in the page.
 - Positive: `Session` is open, so a new `Session` limit appears.
-- Negative: `Search` is open, but `Search.BraveApiKey` has `x-web-editable: false`. The daemon does not send it, and it refuses a change of it.
+- Negative: `WebChannel` has no annotation. The daemon does not send it, and it refuses a change of it.
 
-A setting stays closed when it holds a secret, grants authority, runs code, or names a network destination. An open destination would let the page send keys or chat text to another host.
+A setting that grants authority, runs code, or names a network destination needs a permission of its own (D7, D8). A secret is write-only. `Search.SearXngEndpoint` is the one exception: `AllowConfiguration` opens it, because it gets search text and no key.
 
 For `oneOf`, the annotated branch is the open shape. `Models` uses this for `Definitions` and `Roles`. The save of a file with the legacy inline shape fails with the text of the model check, which names the conflict.
 
@@ -134,14 +134,50 @@ daemon -> both permissions?                                  no -> refused
 
 Alternative: put `Providers` under `AllowConfiguration` alone. Then each page that can change a limit could also send all chats to another model server.
 
+### D8. Host settings
+
+`AllowHostSettings` opens the settings that can give control of the host. It is off by default, it also needs `AllowConfiguration`, and only the host changes it. An existing link with `AllowConfiguration` gets no new authority.
+
+| Permission | Settings |
+| --- | --- |
+| `AllowConfiguration` | Search with its address and key, session tuning, default channels |
+| `AllowHostSettings` | `Security`, `Tools`, `McpServers`, `Daemon`, `ExternalSkills`, `SkillFeeds`, `Notifications`, `Webhooks`, `Telemetry`, `Workspaces`, and the tokens, addresses, and access lists of the channels |
+| None | `WebChannel`, `configVersion`, OAuth tokens, `VendorOptions`, and the legacy names of `Session.Tuning` |
+
+- Positive: with both permissions, the operator adds an MCP server and an approval rule in the page.
+- Negative: with `AllowConfiguration` alone, a change of `Tools.ShellMode` is refused.
+- Negative: with all permissions, a change of `WebChannel.Links.home.AllowApprovals` is refused.
+
+The page needs no code for a setting. The projection changes each shape to one that the page knows:
+
+| Schema | Form |
+| --- | --- |
+| `x-web-key` on a list of objects | Named entries. The daemon changes the list to entries before a save, and back after it |
+| `anyOf` with one typed branch | The typed branch |
+| `enum` with empty values | Only the names |
+| `x-web-secret` on the value of a map | Named secrets. The page gets the names and not the values |
+| `x-web-secret-properties` | Secrets that `secrets.json` holds and `netclaw.json` must not hold, for example a bot token |
+
+Two rules prevent an unexpected result:
+
+- A cleared list is saved as an empty list. A missing list can mean "all", so a cleared access list must not become a missing one. The page has a separate button for the default.
+- The page cannot remove an MCP server. `netclaw mcp remove` also deletes its OAuth tokens, grants, and saved approvals. A new server with the same name would inherit them.
+
+The key of a skill feed goes encrypted into `netclaw.json`, as `netclaw config` stores it. A list entry in `secrets.json` has only a number, so it could join a wrong feed.
+
+Alternative: open all under `AllowConfiguration`. Then a link that exists for a model change could also run commands on the host.
+
 ## Risks / Trade-offs
+
+- [A breached web server with `AllowHostSettings` controls the host] → This is inherent in the function: an MCP server is a command. Such a command can also change `WebChannel` in the file. The permission is separate and off by default, and the join text states it.
+- [A saved address, port, or exposure stops the daemon or closes the link] → The reload check refuses each error that startup finds without a network test. The operator repairs the remaining ones on the host.
 
 - [A breached web server with `AllowProviders` sends chats to its own model server] → This is inherent in the function. That model can also steer the tools that need no approval. The permission is separate, it is off by default, and only the host changes it.
 - [A new key passes through the web server] → The runbook states it. The daemon never sends a stored key.
 
 - [A prompt file changes the agent in each channel] → The flag is off by default, and the join text and the runbook state it. The log has the link and the file name.
 
-- [A person with the page changes settings] → The flag is off by default, and the closed settings include each one that grants authority.
+- [A person with the page changes settings] → The flag is off by default, and the settings that grant authority need `AllowHostSettings`.
 - [A save ends the current turns] → The restart drains sessions, as a file edit does today. The page states the restart.
 - [Comments in `netclaw.json` are lost] → The CLI editors do the same. The runbook states it.
 - [Another program writes between the revision check and the write] → The window is very short. The CLI editors have the same window.

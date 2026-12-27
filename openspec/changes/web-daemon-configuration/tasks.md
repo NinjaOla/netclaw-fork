@@ -34,6 +34,15 @@
 - [x] 5.2 Update the web chat reference of the `netclaw-operations` skill and its version; verify the skill tests
 - [x] 5.3 Run the affected test projects, `dotnet slopwatch analyze`, the header check, and `openspec validate --strict`; verify that all pass
 
+## 6. All settings
+
+- [x] 6.1 Add `AllowHostSettings` to the type, the schema, `join`, and `status`; verify the default and each answer
+- [x] 6.2 Open the remaining sections and add the new shapes to the projection; verify the exact list for each permission, and that `WebChannel` stays closed with all permissions
+- [x] 6.3 Extend the settings owner to lists, secret maps, and secret addresses; verify that no answer has a secret, and that a new address does not get an old key
+- [x] 6.4 Refuse an incomplete search setup, and extend the reload check to the new sections; verify each refusal
+- [x] 6.5 Show an empty list, the default of a list, and the names of stored secrets in the form; verify in a browser
+- [x] 6.6 Update the documents, the skill, and the mutation gate; run the affected tests
+
 ## Workflow follow-up
 
 - Archive `standalone-web-chat` before this change.

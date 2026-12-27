@@ -40,14 +40,23 @@ turn it on unless the user asks for it. Each save restarts the daemon.
 "Settings" also shows `SOUL.md`, `AGENTS.md`, and `TOOLING.md`. A save of one of these
 applies to the next turn, without a restart.
 
-The page does not show secrets, providers, tool permissions, access lists, network
-addresses, or the `WebChannel` keys. The user must change those on the daemon host.
+The page can set the search backend, its address, and its key. It never shows a stored
+secret. The `WebChannel` keys do not show. The user must change those on the daemon host.
 
 ### Providers
 
 `AllowProviders` of a link is false by default. With it and `AllowConfiguration`, the user
 can change providers and set API keys under "Settings". The page cannot read a stored key,
 and a new address needs the key again. Do not turn it on unless the user asks for it.
+
+### Host settings
+
+`AllowHostSettings` of a link is false by default. With it and `AllowConfiguration`, the user
+can change security, tools, MCP servers, skill sources, exposure, webhooks, and the tokens and
+access lists of the channels under "Settings". A person who controls the web server can then
+run commands on this host. Do not turn it on unless the user asks for it.
+
+The page cannot remove an MCP server. Give the user the command `netclaw mcp remove <name>`.
 
 ### Change a link
 

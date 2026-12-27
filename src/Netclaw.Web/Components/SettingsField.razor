@@ -65,7 +65,11 @@
                            placeholder="@(Draft.IsSecretStored(Path) ? "Stored. Enter a new value to replace it." : "Not set")" />
                     break;
                 case SettingKind.Lines:
-                    <textarea id="@Id" rows="3" disabled="@Overridden" placeholder="One entry on each line" value="@Text" @onchange="SetAsync"></textarea>
+                    <textarea id="@Id" rows="3" disabled="@Overridden" placeholder="@(Draft.IsSet(Path) ? "The list is empty" : DefaultText)" value="@Text" @onchange="SetAsync"></textarea>
+                    @if (Draft.IsSet(Path) && !Overridden)
+                    {
+                        <button type="button" class="link" aria-label="@($"Use the default of {Title}")" @onclick="UseDefaultAsync">Use the default</button>
+                    }
                     break;
                 case SettingKind.Whole:
                 case SettingKind.Number:
@@ -122,7 +126,10 @@
                 (null, { } high) => $"{high} or less.",
                 _ => null
             };
-            var hint = string.Join(' ', new[] { Description, limits }.Where(part => part is not null));
+            var lines = SettingsDraft.Kind(Schema) != SettingKind.Lines ? null
+                : Schema["items"]?["enum"] is JsonArray choices ? $"One entry on each line: {string.Join(", ", choices)}."
+                : "One entry on each line.";
+            var hint = string.Join(' ', new[] { Description, limits, lines }.Where(part => part is not null));
             return hint.Length == 0 ? null : hint;
         }
     }
@@ -130,6 +137,12 @@
     private Task SetAsync(ChangeEventArgs args)
     {
         Draft.Set(Path, Schema, args.Value?.ToString());
+        return Changed.InvokeAsync();
+    }
+
+    private Task UseDefaultAsync()
+    {
+        Draft.UseDefault(Path, Schema);
         return Changed.InvokeAsync();
     }
 

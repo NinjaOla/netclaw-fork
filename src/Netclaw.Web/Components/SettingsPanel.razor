@@ -25,7 +25,7 @@
     }
     else
     {
-        <p class="muted">An empty field uses the default. Secrets, providers, tool permissions, and access lists stay on the computer of the daemon.</p>
+        <p class="muted">An empty field uses the default. The page shows only the settings that the daemon permits, and it cannot read a stored secret. The links to web chats can change only on the computer of the daemon.</p>
         @foreach (var (name, node) in (JsonObject)_draft.Schema["properties"]!)
         {
             <details class="setting-section" @key="name">

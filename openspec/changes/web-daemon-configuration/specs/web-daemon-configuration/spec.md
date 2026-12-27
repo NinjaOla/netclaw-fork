@@ -24,7 +24,7 @@ The daemon SHALL give its settings to the link, and SHALL accept a change from i
 
 ### Requirement: Settings are closed by default
 
-The daemon SHALL send and accept only settings that its schema marks as open to the page. A setting that holds a secret, grants authority, runs code, or names a network destination SHALL stay closed.
+The daemon SHALL send and accept only settings that its schema marks as open to the page. A setting that grants authority or runs code SHALL need a separate permission of the link. `WebChannel` SHALL stay closed with each permission.
 
 #### Scenario: Open setting
 
@@ -42,6 +42,58 @@ The daemon SHALL send and accept only settings that its schema marks as open to 
 - **GIVEN** `netclaw.json` holds an API key
 - **WHEN** the page asks for the settings
 - **THEN** the answer does not contain the key
+
+### Requirement: Host settings need a separate permission
+
+The daemon SHALL send and accept a setting that can give control of the host only when `AllowConfiguration` and `AllowHostSettings` of the link are `true`. The default of `AllowHostSettings` SHALL be `false`. `netclaw web join` SHALL ask for the value.
+
+#### Scenario: Approval rule from the page
+
+- **GIVEN** the link has both permissions
+- **WHEN** the operator adds an approval override for `file_write`
+- **THEN** the daemon saves it and restarts
+
+#### Scenario: Permission for settings only
+
+- **GIVEN** `AllowHostSettings` is `false`
+- **WHEN** the web server sends a change of `McpServers.x.Command` or `Slack.AllowedUserIds`
+- **THEN** the daemon refuses it and writes no file
+
+#### Scenario: Links stay closed
+
+- **GIVEN** the link has all permissions
+- **WHEN** the web server sends a change of `WebChannel.Links.home.AllowApprovals`
+- **THEN** the daemon refuses it and writes no file
+
+#### Scenario: Cleared access list
+
+- **GIVEN** `Slack.AllowedUserIds` has one user
+- **WHEN** the operator clears the list and saves
+- **THEN** `netclaw.json` has an empty list, and not a missing one
+
+#### Scenario: Removed MCP server
+
+- **WHEN** the operator removes an MCP server in the page
+- **THEN** the daemon refuses it and names `netclaw mcp remove`
+
+### Requirement: A list of named objects is a form
+
+The page SHALL show a list of objects as entries with their names. A save SHALL keep the order of the list and each value that the save does not name.
+
+#### Scenario: Changed skill feed
+
+- **GIVEN** `SkillFeeds.Feeds` has two feeds
+- **WHEN** the operator changes the timeout of the second feed
+- **THEN** the first feed and the order do not change
+
+### Requirement: Search setup is complete
+
+The daemon SHALL refuse a save of a search setting when the selected backend has no address or no key that it needs.
+
+#### Scenario: Address is missing
+
+- **WHEN** the operator selects `searxng` and gives no `SearXngEndpoint`
+- **THEN** the page shows that the address is necessary, and `netclaw.json` does not change
 
 ### Requirement: Providers need a separate permission
 
@@ -66,7 +118,7 @@ The daemon SHALL send `Providers` to a web server, and SHALL accept a change of 
 
 ### Requirement: Stored keys are write-only
 
-The daemon SHALL send only the information that a key exists, and SHALL NOT send its value. A changed address or type of a provider SHALL delete the stored keys of that provider, and SHALL need a new key in the same save when a key is stored.
+The daemon SHALL send only the information that a key exists, and SHALL NOT send its value. A changed address of an entry SHALL delete the stored keys of that entry, and SHALL need a new key in the same save when a key is stored. This applies to a provider, a skill feed, an MCP server, a notification webhook, and Mattermost. A new type of a provider counts as a new address.
 
 #### Scenario: Read of a stored key
 

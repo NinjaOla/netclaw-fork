@@ -25,11 +25,17 @@ internal static class OpenSettingsSchema
     /// <summary>Marks a value that decides which server gets the secrets of the same object.</summary>
     private const string DestinationAnnotation = "x-web-destination";
 
+    /// <summary>Holds secrets that secrets.json can have and netclaw.json must not have, for example a bot token.</summary>
+    private const string SecretPropertiesAnnotation = "x-web-secret-properties";
+
+    /// <summary>Names the property that identifies an entry of a list of objects. The form shows the list as named entries.</summary>
+    private const string KeyAnnotation = "x-web-key";
+
     /// <summary>In the projection only: the names of all secrets of an object, also of the closed ones.</summary>
     private const string SecretNamesKeyword = "x-web-secrets";
 
     private static readonly string[] StructureKeywords =
-        ["$ref", "oneOf", "properties", "additionalProperties", "required", Annotation, PermissionAnnotation];
+        ["$ref", "oneOf", "properties", "additionalProperties", "required", Annotation, PermissionAnnotation, SecretPropertiesAnnotation];
 
     /// <summary>The open part of the schema that this daemon uses.</summary>
     /// <param name="permissions">The additional permissions of the link.</param>
@@ -66,6 +72,7 @@ internal static class OpenSettingsSchema
                 : WithDescription(Project(root, branch, permissions, open, path), node);
         }
 
+        node = Simplify(root, node);
         var properties = new JsonObject();
         foreach (var (name, value) in node["properties"] as JsonObject ?? [])
         {
@@ -82,11 +89,171 @@ internal static class OpenSettingsSchema
             result["properties"] = properties;
         if (entry is not null)
             result["additionalProperties"] = entry;
-        var secrets = (node["properties"] as JsonObject ?? []).Where(property => property.Value is JsonObject child && IsSecret(child)).ToList();
+        var secrets = (node["properties"] as JsonObject ?? [])
+            .Where(property => property.Value is JsonObject child
+                               && (IsSecret(child) || (child["additionalProperties"] is JsonObject item && IsSecret(item))))
+            .ToList();
         if (secrets.Count > 0)
             result[SecretNamesKeyword] = new JsonArray(secrets.Select(property => (JsonNode?)property.Key).ToArray());
         return result;
     }
+
+    /// <summary>Changes the shapes that a form does not have to an equal shape that it has.</summary>
+    private static JsonObject Simplify(JsonObject root, JsonObject source)
+    {
+        var node = source.DeepClone().AsObject();
+        // The other branches of the schema only permit an empty value.
+        if (node["anyOf"] is JsonArray branches
+            && branches.OfType<JsonObject>().Where(branch => branch.ContainsKey("type")).ToList() is [var typed])
+        {
+            node.Remove("anyOf");
+            foreach (var (keyword, value) in typed)
+                node[keyword] = value?.DeepClone();
+        }
+
+        if (node["items"] is JsonObject items && items["$ref"] is JsonValue reference)
+            node["items"] = items = Resolve(root, reference.GetValue<string>()).DeepClone().AsObject();
+        else
+            items = node["items"] as JsonObject ?? [];
+
+        if (node[KeyAnnotation] is JsonValue key)
+        {
+            var entry = items.DeepClone().AsObject();
+            entry["properties"]!.AsObject().Remove(key.GetValue<string>());
+            node.Remove("items");
+            node["type"] = "object";
+            node["additionalProperties"] = entry;
+        }
+
+        // An enum can also list the empty values that the binder accepts. The form removes the key for those.
+        if (node["enum"] is JsonArray choices && Types(node).Contains("string"))
+        {
+            node["type"] = "string";
+            node["enum"] = new JsonArray(choices
+                .Where(choice => choice is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0)
+                .Select(choice => choice!.DeepClone()).ToArray());
+        }
+
+        if (node[SecretPropertiesAnnotation] is JsonObject secrets)
+        {
+            var properties = node["properties"]!.AsObject();
+            foreach (var (name, value) in secrets)
+            {
+                var secret = value!.DeepClone().AsObject();
+                secret["type"] = "string";
+                secret[SecretAnnotation] = true;
+                properties[name] = secret;
+            }
+        }
+
+        return node;
+    }
+
+    /// <summary>Changes each list with <c>x-web-key</c> to named entries. The other methods then need no rule for lists.</summary>
+    public static void ToEntries(JsonObject schema, JsonObject values)
+    {
+        foreach (var (name, value, node) in Known(schema, values))
+        {
+            if (value is JsonArray list && node[KeyAnnotation] is JsonValue key)
+            {
+                var entries = new JsonObject();
+                foreach (var item in list.OfType<JsonObject>())
+                {
+                    var id = item.FirstOrDefault(property => string.Equals(property.Key, key.GetValue<string>(), StringComparison.OrdinalIgnoreCase)).Value?.ToString();
+                    if (string.IsNullOrWhiteSpace(id) || entries.Any(entry => string.Equals(entry.Key, id, StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidDataException($"Each entry of '{name}' must have its own {key}.");
+                    entries[id] = item.DeepClone();
+                }
+
+                values[name] = entries;
+            }
+            else if (value is JsonObject child)
+            {
+                ToEntries(node, child);
+            }
+        }
+    }
+
+    /// <summary>The opposite of <see cref="ToEntries"/>. A new entry gets its name.</summary>
+    public static void ToLists(JsonObject schema, JsonObject values)
+    {
+        foreach (var (name, value, node) in Known(schema, values))
+        {
+            if (value is not JsonObject child)
+                continue;
+            if (node[KeyAnnotation] is not JsonValue key)
+            {
+                ToLists(node, child);
+                continue;
+            }
+
+            var list = new JsonArray();
+            foreach (var (id, entry) in child)
+            {
+                var item = entry!.DeepClone().AsObject();
+                if (!item.Any(property => string.Equals(property.Key, key.GetValue<string>(), StringComparison.OrdinalIgnoreCase)))
+                    item.Insert(0, key.GetValue<string>(), id);
+                list.Add((JsonNode)item);
+            }
+
+            values[name] = list;
+        }
+    }
+
+    /// <summary>True when the last name of the path is an entry of a list in netclaw.json.</summary>
+    public static bool IsListEntry(JsonObject schema, IReadOnlyList<string> path)
+        => path.SkipLast(1).Aggregate((JsonObject?)schema, Child)?[KeyAnnotation] is not null;
+
+    /// <summary>
+    /// Changes a configuration key to the names of the schema. The configuration has a number for an entry of a list, and
+    /// an environment variable can have another letter case.
+    /// </summary>
+    public static List<string> ToPath(JsonObject schema, JsonObject entries, string key)
+    {
+        var path = new List<string>();
+        JsonObject? node = schema;
+        JsonObject? values = entries;
+        foreach (var segment in key.Split(':'))
+        {
+            var name = node?[KeyAnnotation] is not null && int.TryParse(segment, out var index) && index >= 0 && index < values?.Count
+                ? values.GetAt(index).Key
+                : (node?["properties"] as JsonObject)?.Select(property => property.Key)
+                    .FirstOrDefault(property => string.Equals(property, segment, StringComparison.OrdinalIgnoreCase)) ?? segment;
+            node = Child(node, name);
+            values = values?.FirstOrDefault(entry => string.Equals(entry.Key, name, StringComparison.OrdinalIgnoreCase)).Value as JsonObject;
+            path.Add(name);
+        }
+
+        return path;
+    }
+
+    /// <summary>The opposite of <see cref="ToPath"/>, for a look-up in the environment.</summary>
+    public static string ToKey(JsonObject schema, JsonObject entries, IReadOnlyList<string> path)
+    {
+        var key = new List<string>();
+        JsonObject? node = schema;
+        JsonObject? values = entries;
+        foreach (var name in path)
+        {
+            var position = node?[KeyAnnotation] is null || values is null
+                ? -1
+                : values.ToList().FindIndex(entry => string.Equals(entry.Key, name, StringComparison.OrdinalIgnoreCase));
+            key.Add(position < 0 ? name : position.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            node = Child(node, name);
+            values = values?.FirstOrDefault(entry => string.Equals(entry.Key, name, StringComparison.OrdinalIgnoreCase)).Value as JsonObject;
+        }
+
+        return string.Join(':', key);
+    }
+
+    private static JsonObject? Child(JsonObject? node, string name)
+        => ((node?["properties"] as JsonObject)?[name] ?? node?["additionalProperties"]) as JsonObject;
+
+    private static List<(string Name, JsonNode? Value, JsonObject Node)> Known(JsonObject schema, JsonObject values)
+        => values.SelectMany(entry => (schema["properties"] as JsonObject ?? [])
+                .Where(property => string.Equals(property.Key, entry.Key, StringComparison.OrdinalIgnoreCase))
+                .Select(property => (entry.Key, entry.Value, (JsonObject)property.Value!)))
+            .ToList();
 
     public static bool IsSecret(JsonObject node) => IsTrue(node, SecretAnnotation);
 
@@ -100,7 +267,7 @@ internal static class OpenSettingsSchema
         JsonObject? node = schema;
         for (var i = 0; i < path.Count && node is not null; i++)
         {
-            node = ((node["properties"] as JsonObject)?[path[i]] ?? node["additionalProperties"]) as JsonObject;
+            node = Child(node, path[i]);
             if (node?[SecretNamesKeyword] is JsonArray names)
                 return (path.Take(i + 1).ToList(), names.Select(name => name!.GetValue<string>()).ToList());
         }
