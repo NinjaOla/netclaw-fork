@@ -22,6 +22,7 @@
 - [x] 3.3 Add the daemon listener with its generated certificate; verify the 404 in both directions, and that the certificate stays after a restart
 - [x] 3.4 Add `DaemonStore`, enrollment codes, and the lockout; verify a valid, wrong, expired, and used code, a duplicate name, a damaged file, and that the file has no raw token
 - [x] 3.5 Add the link hub, the token check, `Hello`, and replacement of a duplicate connection; verify revocation of a live connection and an unknown contract version
+- [x] 3.6 Add `Access.AllowedNetworks` for direct clients, alone or next to a proxy; verify a client in and outside the range, an unlisted proxy, a proxy inside the range, and the startup errors. Stryker cannot build this Razor project, so verify by hand that the tests reject each unsafe change of the check
 
 ## 4. Move the page
 

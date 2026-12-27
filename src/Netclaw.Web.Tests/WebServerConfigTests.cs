@@ -18,7 +18,8 @@ public sealed class WebServerConfigTests : IDisposable
     [InlineData("{}")]
     [InlineData("""{"DaemonListen":"https://0.0.0.0:5443","DaemonUrl":"https://10.0.0.5:5443"}""")]
     [InlineData("""{"Listen":"http://0.0.0.0:5280","Access":{"Mode":"proxy","PublicOrigin":"https://chat.example.com","TrustedProxies":["10.0.0.2","172.16.0.0/12"]}}""")]
-    [InlineData("""{"Listen":"http://10.0.0.5:5280","Access":{"Mode":"trusted-network","PublicOrigin":"http://10.0.0.5:5280"}}""")]
+    [InlineData("""{"Listen":"http://10.0.0.5:5280","Access":{"Mode":"trusted-network","AllowedNetworks":["10.0.0.0/24"]}}""")]
+    [InlineData("""{"Access":{"Mode":"proxy","PublicOrigin":"https://chat.example.com","TrustedProxies":["10.0.0.2"],"AllowedNetworks":["10.0.0.0/24"]}}""")]
     [InlineData("""{"Voice":{"SpeechToText":{"Provider":"browser"},"TextToSpeech":{"Provider":"openai-compatible","Endpoint":"http://tts:8000/v1","ModelId":"m","ApiKey":"k"}}}""")]
     public void Valid_settings_load(string json) => Assert.Equal(_dir.Path, Load(json).Home);
 
@@ -37,7 +38,11 @@ public sealed class WebServerConfigTests : IDisposable
     [InlineData("""{"DaemonListen":"https://0.0.0.0:5280"}""", "different ports")]
     [InlineData("""{"DaemonUrl":"http://10.0.0.5:5443"}""", "DaemonUrl")]
     [InlineData("""{"Access":{"Mode":"open"}}""", "Access.Mode")]
-    [InlineData("""{"Access":{"Mode":"trusted-network"}}""", "Access.PublicOrigin")]
+    [InlineData("""{"Access":{"Mode":"trusted-network"}}""", "Access.AllowedNetworks")]
+    [InlineData("""{"Access":{"Mode":"trusted-network","AllowedNetworks":["lan"]}}""", "'lan'")]
+    [InlineData("""{"Access":{"Mode":"trusted-network","AllowedNetworks":["10.0.0.0/24"],"PublicOrigin":"chat"}}""", "Access.PublicOrigin")]
+    [InlineData("""{"Access":{"Mode":"trusted-network","AllowedNetworks":["10.0.0.0/24"],"TrustedProxies":["10.0.0.2"]}}""", "Access.TrustedProxies")]
+    [InlineData("""{"Access":{"AllowedNetworks":["10.0.0.0/24"]}}""", "Access.AllowedNetworks")]
     [InlineData("""{"Access":{"Mode":"proxy","PublicOrigin":"https://chat.example.com/"}}""", "Access.PublicOrigin")]
     [InlineData("""{"Access":{"Mode":"proxy","PublicOrigin":"https://chat.example.com"}}""", "Access.TrustedProxies")]
     [InlineData("""{"Access":{"Mode":"proxy","PublicOrigin":"https://chat.example.com","TrustedProxies":["proxy.lan"]}}""", "proxy.lan")]

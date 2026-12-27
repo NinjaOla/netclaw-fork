@@ -87,8 +87,9 @@ web server.
 | `Listen` | The page listener, HTTP. Default `http://127.0.0.1:5280`. |
 | `DaemonListen` | The daemon listener, HTTPS, for example `https://10.0.0.5:5443`. Without it, no daemon can join. |
 | `Access.Mode` | `loopback` (default), `proxy`, or `trusted-network`. |
-| `Access.PublicOrigin` | The exact origin in the browser. Required for the last two modes. |
+| `Access.PublicOrigin` | The exact origin in the browser. Required for `proxy`. |
 | `Access.TrustedProxies` | The addresses of the authenticated proxy. Required for `proxy`. |
+| `Access.AllowedNetworks` | The addresses or CIDR ranges of clients that open the IP address of the server directly. They have Operator authority without a sign-in. Required for `trusted-network`, optional for `proxy`. |
 
 The page has no sign-in. Behind a proxy, the proxy must authenticate each user. It
 must also keep the `Host` header and forward WebSocket upgrades. Daemons connect to

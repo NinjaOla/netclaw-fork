@@ -792,14 +792,16 @@ variable with the prefix `NETCLAW_WEB_` replaces a value, for example
 | `DaemonListen` | string? | `null` | The daemon listener: HTTPS, an IP address, and a port. Without it, no daemon can connect. |
 | `DaemonUrl` | string? | `null` | The address in the join command. Set it when `DaemonListen` is `0.0.0.0`. |
 | `Access.Mode` | string | `loopback` | `loopback`, `proxy`, or `trusted-network`. |
-| `Access.PublicOrigin` | string? | `null` | The origin that the browser shows, without a path. Required for `proxy` and `trusted-network`. |
+| `Access.PublicOrigin` | string? | `null` | The origin that the browser shows, without a path. Required for `proxy`. In `trusted-network` mode, set it only to use a name in place of the IP address. |
 | `Access.TrustedProxies` | string[] | `[]` | IP addresses or CIDR ranges of the authenticated proxy. Required for `proxy`. |
+| `Access.AllowedNetworks` | string[] | `[]` | IP addresses or CIDR ranges of clients that connect directly, without a sign-in. They open the IP address of the server. Required for `trusted-network`, optional for `proxy`. |
 
-Caution: the page has no sign-in. In `trusted-network` mode, each client that can
-reach the port has Operator authority on each joined daemon.
+Caution: the page has no sign-in. Each client in `Access.AllowedNetworks` has
+Operator authority on each joined daemon.
 
 The proxy must keep the `Host` header and forward WebSocket upgrades. The server
-compares `Host` with `PublicOrigin`.
+compares `Host` with `PublicOrigin`. These lists do not limit the daemon listener.
+A daemon needs its token there.
 
 The data folder also holds `daemons.json` and `daemon-listener.pem`. If the
 certificate file is lost, each daemon must join again.

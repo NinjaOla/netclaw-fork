@@ -39,9 +39,42 @@ The web server SHALL accept page requests only as its access mode permits. The m
 - **WHEN** a request comes directly from `10.0.0.50`
 - **THEN** the web server answers HTTP 403
 
+### Requirement: Direct clients come from an allowed network
+
+In `trusted-network` mode, the web server SHALL accept a page request only from an address in `Access.AllowedNetworks`. In `proxy` mode, it SHALL also accept a direct request from such an address when the list is set. A direct request SHALL use an IP address as its `Host`, or the public origin in `trusted-network` mode. The web server SHALL refuse a direct request that has a forwarding header.
+
+#### Scenario: Client in the range
+
+- **GIVEN** the mode is `trusted-network` and the allowed network is `192.168.0.0/24`
+- **WHEN** `192.168.0.50` requests `http://192.168.0.5:5280/`
+- **THEN** the web server returns the page
+
+#### Scenario: Client outside the range
+
+- **GIVEN** the mode is `trusted-network` and the allowed network is `192.168.0.0/24`
+- **WHEN** `192.168.1.50` requests the page
+- **THEN** the web server answers HTTP 403
+
+#### Scenario: Proxy and direct clients
+
+- **GIVEN** the mode is `proxy`, the proxy is `192.168.0.2`, and the allowed network is `192.168.0.0/24`
+- **WHEN** the proxy sends a request with a `Host` that is not the public origin
+- **THEN** the web server answers HTTP 403, although the proxy is in the allowed network
+
+#### Scenario: Unlisted proxy in the range
+
+- **WHEN** a direct request from an allowed network has the header `X-Forwarded-For`
+- **THEN** the web server answers HTTP 403
+
 ### Requirement: Incomplete access configuration fails startup
 
-Startup SHALL fail when `proxy` or `trusted-network` mode has no public origin, or when `proxy` mode has no trusted proxy. The error SHALL name the setting.
+Startup SHALL fail when `proxy` mode has no public origin or no trusted proxy, or when `trusted-network` mode has no allowed network. Startup SHALL also fail when a list has no effect in the selected mode. The error SHALL name the setting.
+
+#### Scenario: No allowed network
+
+- **GIVEN** the mode is `trusted-network` with an empty network list
+- **WHEN** the web server starts
+- **THEN** startup fails and the error names `Access.AllowedNetworks`
 
 #### Scenario: No trusted proxy
 
@@ -61,7 +94,7 @@ The web server SHALL refuse a page request with a foreign `Host` or `Origin`. A 
 
 #### Scenario: Rebound name
 
-- **WHEN** a request arrives with a `Host` that is not the public origin
+- **WHEN** a request arrives with a `Host` name that is not the public origin
 - **THEN** the web server refuses it
 
 ### Requirement: Daemons use a separate listener

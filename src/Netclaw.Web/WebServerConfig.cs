@@ -118,11 +118,20 @@ internal sealed class PageAccessConfig
 {
     public string Mode { get; set; } = PageAccessModes.Loopback;
 
-    /// <summary>The origin that the browser shows, for example <c>https://chat.example.com</c>.</summary>
+    /// <summary>
+    /// The origin that the browser shows, for example <c>https://chat.example.com</c>. A direct client can always
+    /// use the IP address of this server, so <c>trusted-network</c> mode needs it only for a name.
+    /// </summary>
     public string? PublicOrigin { get; set; }
 
     /// <summary>IP addresses or CIDR ranges of the authenticated proxy.</summary>
     public List<string> TrustedProxies { get; set; } = [];
+
+    /// <summary>
+    /// IP addresses or CIDR ranges of clients that connect directly, without a sign-in. Required for
+    /// <c>trusted-network</c>, and optional next to a proxy.
+    /// </summary>
+    public List<string> AllowedNetworks { get; set; } = [];
 
     public void Validate(IPEndPoint? listener, List<string> errors)
     {
@@ -131,6 +140,8 @@ internal sealed class PageAccessConfig
             case PageAccessModes.Loopback:
                 if (listener is not null && !IPAddress.IsLoopback(listener.Address))
                     errors.Add("Listen must use a loopback address when Access.Mode is 'loopback'.");
+                if (AllowedNetworks.Count > 0)
+                    errors.Add("Access.AllowedNetworks has no effect when Access.Mode is 'loopback'. Set Access.Mode to 'trusted-network'.");
                 return;
             case PageAccessModes.Proxy or PageAccessModes.TrustedNetwork:
                 break;
@@ -141,19 +152,27 @@ internal sealed class PageAccessConfig
                 return;
         }
 
-        if (!IsOrigin(PublicOrigin))
+        if ((Mode == PageAccessModes.Proxy || PublicOrigin is not null) && !IsOrigin(PublicOrigin))
         {
             errors.Add(
                 "Access.PublicOrigin must be the origin that the browser shows, in lowercase and without a path, for example " +
                 $"'https://chat.example.com', when Access.Mode is '{Mode}'.");
         }
 
-        if (Mode != PageAccessModes.Proxy)
-            return;
-        if (TrustedProxies.Count == 0)
+        if (Mode == PageAccessModes.Proxy && TrustedProxies.Count == 0)
             errors.Add("Access.TrustedProxies must name the address of the proxy when Access.Mode is 'proxy'.");
-        foreach (var proxy in TrustedProxies.Where(proxy => !TryParseNetwork(proxy, out _)))
-            errors.Add($"Access.TrustedProxies has the invalid value '{proxy}'. Use an IP address or a CIDR range.");
+        if (Mode == PageAccessModes.TrustedNetwork && TrustedProxies.Count > 0)
+            errors.Add("Access.TrustedProxies has no effect when Access.Mode is 'trusted-network'. Set Access.Mode to 'proxy'.");
+        if (Mode == PageAccessModes.TrustedNetwork && AllowedNetworks.Count == 0)
+            errors.Add("Access.AllowedNetworks must name the permitted clients when Access.Mode is 'trusted-network', for example '192.168.0.0/24'.");
+        CheckNetworks("Access.TrustedProxies", TrustedProxies, errors);
+        CheckNetworks("Access.AllowedNetworks", AllowedNetworks, errors);
+    }
+
+    private static void CheckNetworks(string key, List<string> networks, List<string> errors)
+    {
+        foreach (var network in networks.Where(network => !TryParseNetwork(network, out _)))
+            errors.Add($"{key} has the invalid value '{network}'. Use an IP address or a CIDR range.");
     }
 
     public static bool TryParseNetwork(string value, out IPNetwork network)

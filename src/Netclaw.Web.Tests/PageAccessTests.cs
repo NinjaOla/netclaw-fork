@@ -56,6 +56,43 @@ public sealed class PageAccessTests
         Assert.Equal(allowed, access.IsAllowed(Request(peer, host, origin, method)));
     }
 
+    private const string Server = "192.168.0.5:5280";
+
+    [Theory]
+    [InlineData("192.168.0.50", Server, null, "GET", true)]
+    [InlineData("::ffff:192.168.0.50", Server, "http://" + Server, "POST", true)]
+    [InlineData("fd00::50", "[fd00::5]:5280", null, "GET", true)]
+    [InlineData("192.168.1.50", Server, null, "GET", false)]
+    [InlineData("127.0.0.1", "127.0.0.1:5280", null, "GET", false)]
+    [InlineData("192.168.0.50", "evil.example:5280", null, "GET", false)]
+    [InlineData("192.168.0.50", Server, "http://evil.example", "POST", false)]
+    [InlineData("192.168.0.50", Server, null, "POST", false)]
+    public void Allowed_network_uses_the_address_of_the_server(string peer, string host, string? origin, string method, bool allowed)
+    {
+        var request = Request(peer, host, origin, method);
+        Assert.Equal(allowed, new PageAccess(TrustedNetwork(null)).IsAllowed(request));
+        Assert.Equal(allowed, new PageAccess(ProxyAndNetwork()).IsAllowed(request));
+    }
+
+    [Theory]
+    [InlineData("192.168.0.2", Host, Origin, true)]
+    // The proxy is in the allowed range, and its requests still need the public origin.
+    [InlineData("192.168.0.2", Server, "http://" + Server, false)]
+    // The public name belongs to the sign-in of the proxy.
+    [InlineData("192.168.0.50", Host, Origin, false)]
+    public void Allowed_network_does_not_change_the_proxy_check(string peer, string host, string origin, bool allowed)
+        => Assert.Equal(allowed, new PageAccess(ProxyAndNetwork()).IsAllowed(Request(peer, host, origin, "POST")));
+
+    [Theory]
+    [InlineData("X-Forwarded-For")]
+    [InlineData("Forwarded")]
+    public void Allowed_network_refuses_an_unlisted_proxy(string header)
+    {
+        var context = Request("192.168.0.50", Server, null, "GET");
+        context.Request.Headers[header] = "203.0.113.9";
+        Assert.False(new PageAccess(TrustedNetwork(null)).IsAllowed(context));
+    }
+
     [Theory]
     [InlineData(Host, null, "GET", false, true)]
     [InlineData(Host, Origin, "GET", true, true)]
@@ -64,12 +101,21 @@ public sealed class PageAccessTests
     [InlineData("evil.example", null, "GET", false, false)]
     public void Trusted_network_mode(string host, string? origin, string method, bool upgrade, bool allowed)
     {
-        var context = Request("10.0.0.50", host, origin, method);
+        var context = Request("192.168.0.50", host, origin, method);
         if (upgrade)
             context.Request.Headers.Upgrade = "websocket";
-        var access = new PageAccess(new PageAccessConfig { Mode = PageAccessModes.TrustedNetwork, PublicOrigin = Origin });
-        Assert.Equal(allowed, access.IsAllowed(context));
+        Assert.Equal(allowed, new PageAccess(TrustedNetwork(Origin)).IsAllowed(context));
     }
+
+    private static PageAccessConfig TrustedNetwork(string? origin) => new()
+    {
+        Mode = PageAccessModes.TrustedNetwork, PublicOrigin = origin, AllowedNetworks = ["192.168.0.0/24", "fd00::/64"]
+    };
+
+    private static PageAccessConfig ProxyAndNetwork() => new()
+    {
+        Mode = PageAccessModes.Proxy, PublicOrigin = Origin, TrustedProxies = ["192.168.0.2"], AllowedNetworks = ["192.168.0.0/24", "fd00::/64"]
+    };
 
     private static DefaultHttpContext Request(string peer, string host, string? origin, string method)
     {

@@ -290,10 +290,31 @@ Block port 5280 in the firewall for all hosts except the proxy.
 
 ### Local network without a proxy
 
-Set `Access.Mode` to `trusted-network`, and set `PublicOrigin` to the address in the
-browser, for example `http://10.0.0.5:5280`. Each client that can reach the port then
-has Operator authority. A microphone does not work, because it needs HTTPS or a
-loopback address.
+Caution: each client in `AllowedNetworks` gets Operator authority, without a sign-in and
+without encryption. Name the smallest range that works, or single addresses.
+
+```json
+{
+  "Listen": "http://10.0.0.5:5280",
+  "DaemonListen": "https://10.0.0.5:5443",
+  "Access": {
+    "Mode": "trusted-network",
+    "AllowedNetworks": ["10.0.0.0/24"]
+  }
+}
+```
+
+Open `http://10.0.0.5:5280`. A client outside the range gets `403`.
+
+- To use a name in place of the IP address, set `PublicOrigin` to the exact address in the
+  browser, for example `http://netclaw.lan:5280`.
+- To use a proxy and also the local network, keep the settings of the proxy and add
+  `AllowedNetworks`. The proxy keeps its public name, and a local client opens the IP address.
+  Permit these clients in the firewall also.
+- A request through a proxy that is not in `TrustedProxies` gets `403`.
+- In a container, use `--network host`. With `-p`, all clients can have the address of the
+  Docker gateway.
+- A microphone does not work, because it needs HTTPS or a loopback address.
 
 ## Details
 

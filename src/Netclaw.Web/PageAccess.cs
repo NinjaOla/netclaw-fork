@@ -20,16 +20,14 @@ internal sealed class PageAccess
     private readonly PageAccessConfig _config;
     private readonly string? _publicHost;
     private readonly IReadOnlyList<IPNetwork> _proxies;
+    private readonly IReadOnlyList<IPNetwork> _clients;
 
     public PageAccess(PageAccessConfig config)
     {
         _config = config;
         _publicHost = config.PublicOrigin is { } origin ? new Uri(origin).Authority : null;
-        _proxies = config.TrustedProxies
-            .Select(value => PageAccessConfig.TryParseNetwork(value, out var network)
-                ? network
-                : throw new InvalidOperationException($"Access.TrustedProxies has the invalid value '{value}'."))
-            .ToList();
+        _proxies = Parse(config.TrustedProxies);
+        _clients = Parse(config.AllowedNetworks);
     }
 
     public bool IsAllowed(HttpContext context)
@@ -53,11 +51,23 @@ internal sealed class PageAccess
                 // An SSH port forward can change the port, so the origin comes from this request.
                 pageOrigin = $"{request.Scheme}://{request.Host.Value}";
                 break;
+            // The proxy comes first: a range that also holds the proxy must not loosen the check of its requests.
             case PageAccessModes.Proxy when _proxies.Any(network => network.Contains(peer)):
-            case PageAccessModes.TrustedNetwork:
-                if (!string.Equals(request.Host.Value, _publicHost, StringComparison.OrdinalIgnoreCase))
+                if (!IsPublicHost(request))
                     return false;
                 pageOrigin = _config.PublicOrigin!;
+                break;
+            case PageAccessModes.Proxy or PageAccessModes.TrustedNetwork when _clients.Any(network => network.Contains(peer)):
+                // An unlisted proxy in the range would open the page to all clients of that proxy.
+                if (ForwardedHeaders.Any(request.Headers.ContainsKey))
+                    return false;
+                if (_config.Mode == PageAccessModes.TrustedNetwork && IsPublicHost(request))
+                    pageOrigin = _config.PublicOrigin!;
+                // A rebound name is never an IP address, so an address needs no setting.
+                else if (IPAddress.TryParse(request.Host.Host.Trim('[', ']'), out _))
+                    pageOrigin = $"{request.Scheme}://{request.Host.Value}";
+                else
+                    return false;
                 break;
             default:
                 return false;
@@ -72,4 +82,12 @@ internal sealed class PageAccess
                           || request.Headers.Upgrade.Count > 0;
         return !needsOrigin;
     }
+
+    private bool IsPublicHost(HttpRequest request)
+        => _publicHost is not null && string.Equals(request.Host.Value, _publicHost, StringComparison.OrdinalIgnoreCase);
+
+    private static List<IPNetwork> Parse(List<string> networks)
+        => networks.Select(value => PageAccessConfig.TryParseNetwork(value, out var network)
+            ? network
+            : throw new InvalidOperationException($"'{value}' is not an IP address or a CIDR range.")).ToList();
 }

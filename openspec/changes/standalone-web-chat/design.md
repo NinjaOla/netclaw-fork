@@ -129,11 +129,13 @@ The operator has no account, so the web server must know why a request is truste
 | Mode | Accepts | Use |
 | --- | --- | --- |
 | `loopback` (default) | Requests from the same host | Test, SSH port forward |
-| `proxy` | Connections from `Access.TrustedProxies` | An authenticated proxy |
-| `trusted-network` | Any client that can reach the port | A private network |
+| `proxy` | Connections from `Access.TrustedProxies`, and direct clients in `Access.AllowedNetworks` when it is set | An authenticated proxy |
+| `trusted-network` | Direct clients in `Access.AllowedNetworks` | A private network |
 
-`proxy` and `trusted-network` need `Access.PublicOrigin`. Startup fails without it, or with an empty proxy list.
-The server compares `Host` with that origin on each request. It also compares `Origin` when a request has one. A POST and a WebSocket upgrade must have one.
+`proxy` needs `Access.PublicOrigin` and a proxy. `trusted-network` needs an allowed network. Startup fails without them.
+A direct client can use the IP address of the server, because a rebound name is never an IP address. The proxy check runs first, so an allowed network that holds the proxy does not loosen it.
+A direct request with a forwarding header comes from a proxy that nobody listed, so the server refuses it.
+For all other requests, the server compares `Host` with that origin on each request. It also compares `Origin` when a request has one. A POST and a WebSocket upgrade must have one.
 This stops a foreign page and a DNS rebinding attack, which work without a password on a private network.
 
 Positive: the proxy at `10.0.0.2` sends a request for `chat.example.com`. The page opens.
@@ -206,7 +208,7 @@ The proxy now authenticates, and the operator accepts the second binary.
 
 - [A compromised web server can send prompts as the operator to each daemon] → The contract has five operations, approvals are off by default, each daemon can leave, and the audit names `web-link`. A prompt can still use each tool that needs no approval.
 - [With `AllowApprovals`, a compromised web server can also approve] → The daemon states this in the join question. A passkey for each approval is possible later, but the server that shows the prompt can still show false text.
-- [`trusted-network` gives Operator authority to each client on the network] → It is not the default, and startup writes a warning.
+- [`Access.AllowedNetworks` gives Operator authority to each client in the range, without a sign-in] → It is empty by default, `trusted-network` does not start without it, and startup writes a warning.
 - [A client reaches the page port around the proxy] → `proxy` mode checks the peer address. The runbook gives a test command.
 - [The web server loses its certificate file] → Each daemon refuses the new certificate and must join again. The runbook says to keep the data folder.
 - [Web and daemon versions differ] → `Hello` compares the contract version. A new version is necessary for each incompatible change.

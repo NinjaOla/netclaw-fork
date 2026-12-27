@@ -40,8 +40,8 @@ catch (Exception ex) when (ex is InvalidDataException or IOException or Unauthor
 }
 
 app.Logger.LogInformation("The page is at {Url}. Access mode: {Mode}.", config.Access.PublicOrigin ?? config.Listen, config.Access.Mode);
-if (config.Access.Mode == PageAccessModes.TrustedNetwork)
-    app.Logger.LogWarning("Each client that can reach {Listen} has Operator authority on each joined daemon.", config.Listen);
+if (config.Access.AllowedNetworks.Count > 0)
+    app.Logger.LogWarning("Each client in {Networks} has Operator authority on each joined daemon, without a sign-in.", string.Join(", ", config.Access.AllowedNetworks));
 if (config.DaemonListen is null)
     app.Logger.LogWarning("DaemonListen is not set, so no daemon can connect.");
 try
