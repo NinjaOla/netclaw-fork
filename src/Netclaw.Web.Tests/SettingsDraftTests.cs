@@ -4,7 +4,12 @@
 // </copyright>
 // -----------------------------------------------------------------------
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Netclaw.Actors.Protocol;
+using Netclaw.Web.Components;
 using Xunit;
 
 namespace Netclaw.Web.Tests;
@@ -162,6 +167,31 @@ public sealed class DaemonSettingsTests : IAsyncDisposable
         var change = Assert.Single(changes);
         Assert.Equal(["New"], change.Path);
         Assert.Equal("5", change.Json);
+    }
+
+    [Fact]
+    public async Task Page_shows_a_setting_that_only_the_daemon_knows()
+    {
+        await _server.StartAsync();
+        var configuration = new WebLinkConfiguration(
+            "r1",
+            """{"properties":{"Invented":{"type":"object","properties":{"WarpFactor":{"type":"integer","minimum":1,"maximum":9}}}}}""",
+            """{"Invented":{"WarpFactor":7}}""", [], null, null);
+        await _server.ConnectAsync(await _server.JoinAsync("homelab"), configuration: configuration);
+
+        await using var services = new ServiceCollection().AddLogging().AddSingleton(_server.Links).BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var page = await renderer.RenderComponentAsync<SettingsPanel>(ParameterView.FromDictionary(
+                new Dictionary<string, object?> { [nameof(SettingsPanel.Daemon)] = Assert.Single(_server.Links.List()) }));
+            return page.ToHtmlString();
+        });
+
+        Assert.Contains("<summary>Invented</summary>", html);
+        Assert.Contains("""<label for="setting-Invented-WarpFactor">Warp factor</label>""", html);
+        Assert.Matches("""<input id="setting-Invented-WarpFactor"[^>]* value="7"[^>]*>""", html);
+        Assert.Contains("From 1 to 9.", html);
     }
 
     [Fact]

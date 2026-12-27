@@ -17,7 +17,7 @@
 
 - [x] 3.1 Add the draft model that converts text to JSON values and makes the change list; verify each input kind with tests
 - [x] 3.2 Add the Settings view with the recursive field; verify in a browser that a change is saved, that the daemon restarts, and that the new value shows
-- [ ] 3.3 Verify that the page shows a setting that exists only in the schema of a scripted daemon
+- [x] 3.3 Verify that the page shows a setting that exists only in the schema of a scripted daemon
 
 - [x] 3.4 Add the prompt files to the daemon, the link, and the Settings view; verify the closed list, the permission, the revision, and in a browser that the next answer uses the new text
 
