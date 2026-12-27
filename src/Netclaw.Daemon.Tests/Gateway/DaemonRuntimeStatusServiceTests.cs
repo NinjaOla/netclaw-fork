@@ -95,7 +95,7 @@ public sealed class DaemonRuntimeStatusServiceTests : IAsyncLifetime
             oauthRefresh ?? CreateOAuthRefresh(paths ?? CreatePaths(), _ => throw new InvalidOperationException("no refresh expected")),
             temporaryLayout ?? ManagedTemporaryLayout.InsideSessionStorage.Instance,
             // Without a link, the clients never touch the sessions.
-            new WebLinkClients(new WebChannelConfig(), null!, null!, null!, null!, null!, TimeProvider.System, NullLogger<WebLinkClient>.Instance),
+            new WebLinkClients(new WebChannelConfig(), null!, null!, null!, null!, null!, null!, TimeProvider.System, NullLogger<WebLinkClient>.Instance),
             mcpClientManager,
             sqliteMemoryStore,
             memoryEmbedderHolder,

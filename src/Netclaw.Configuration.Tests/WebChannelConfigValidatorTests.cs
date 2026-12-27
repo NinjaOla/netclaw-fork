@@ -52,11 +52,12 @@ public sealed class WebChannelConfigValidatorTests
         => Assert.Contains("WebChannel.Links.<name>", WebChannelConfigValidator.Check(Bind(json)));
 
     [Fact]
-    public void Permissions_are_off_by_default()
+    public void Only_attachments_are_on_by_default()
     {
         var link = new WebLinkConfig();
         Assert.Equal((false, false, false, false),
             (link.AllowApprovals, link.AllowConfiguration, link.AllowProviders, link.AllowLocalChats));
+        Assert.True(link.AllowAttachments);
     }
 
     private static IConfiguration Bind(string json)

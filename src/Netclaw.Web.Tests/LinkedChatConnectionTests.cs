@@ -66,7 +66,7 @@ public sealed class LinkedChatConnectionTests : IAsyncDisposable
         await using var chat = _server.Links.Connect("homelab", new ChatObserver());
         await chat.OpenAsync(null, Ct);
         daemon.SendResult.SetResult(new WebLinkResult(status, "reason"));
-        Assert.Equal(expected, (await chat.SendAsync("hello", Ct)).Status);
+        Assert.Equal(expected, (await chat.SendAsync("hello", [], Ct)).Status);
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class LinkedChatConnectionTests : IAsyncDisposable
         var observer = new ChatObserver();
         await using var chat = _server.Links.Connect("homelab", observer);
         await chat.OpenAsync(null, Ct);
-        var send = chat.SendAsync("deploy", Ct);
+        var send = chat.SendAsync("deploy", [], Ct);
         Assert.Equal("deploy", await daemon.Messages.Reader.ReadAsync(Ct));
 
         await daemon.DisposeAsync();
@@ -84,8 +84,67 @@ public sealed class LinkedChatConnectionTests : IAsyncDisposable
         await observer.Dropped.Task.WaitAsync(WebServerFixture.Wait, Ct);
         Assert.Equal(DaemonState.Offline, Assert.Single(_server.Links.List()).State);
         // This text never left the web server, so the page can keep it in the input box.
-        Assert.Equal(ChatSendStatus.Rejected, (await chat.SendAsync("again", Ct)).Status);
+        Assert.Equal(ChatSendStatus.Rejected, (await chat.SendAsync("again", [], Ct)).Status);
     }
+
+    [Fact]
+    public async Task Daemon_reads_a_file_only_during_its_send_and_only_from_its_own_chat()
+    {
+        var daemon = await StartAsync("homelab");
+        var stranger = await _server.ConnectAsync(await _server.JoinAsync("laptop"));
+        await using var chat = _server.Links.Connect("homelab", new ChatObserver());
+        await chat.OpenAsync(null, Ct);
+        var chatId = await daemon.Opened.Reader.ReadAsync(Ct);
+        var content = Enumerable.Range(0, WebLinkContract.FileChunkBytes + 10).Select(i => (byte)i).ToArray();
+
+        var send = chat.SendAsync("look", [File("a.bin", content), File("b.bin", content)], Ct);
+        var files = await daemon.Files.Reader.ReadAsync(Ct);
+        Assert.Equal([("a.bin", (long)content.Length), ("b.bin", content.Length)], files.Select(file => (file.Name, file.Size)));
+        await Assert.ThrowsAnyAsync<Exception>(() => stranger.ReadAttachmentAsync(chatId, files[0].Id, Ct));
+        Assert.Equal(content, await daemon.ReadAttachmentAsync(chatId, files[0].Id, Ct));
+
+        daemon.SendResult.SetResult(WebLinkResult.Accepted);
+        Assert.Equal(ChatSendStatus.Admitted, (await send).Status);
+        await Assert.ThrowsAnyAsync<Exception>(() => daemon.ReadAttachmentAsync(chatId, files[1].Id, Ct));
+    }
+
+    [Fact]
+    public async Task Text_goes_through_while_a_file_waits_for_the_browser()
+    {
+        var daemon = await StartAsync("homelab");
+        var observer = new ChatObserver();
+        await using var chat = _server.Links.Connect("homelab", observer);
+        await chat.OpenAsync(null, Ct);
+        var chatId = await daemon.Opened.Reader.ReadAsync(Ct);
+        var browser = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var send = chat.SendAsync("", [new OutgoingFile("a.bin", "x/y", 1, _ => browser.Task)], Ct);
+        var file = Assert.Single(await daemon.Files.Reader.ReadAsync(Ct));
+
+        var read = daemon.ReadAttachmentAsync(chatId, file.Id, Ct);
+        await daemon.OutputAsync(chatId, Text("still here"), Ct).WaitAsync(WebServerFixture.Wait, Ct);
+        Assert.Equal("still here", (await observer.Outputs.Reader.ReadAsync(Ct)).Text);
+        Assert.False(read.IsCompleted);
+
+        browser.SetResult(new MemoryStream([7]));
+        Assert.Equal([7], await read);
+        daemon.SendResult.SetResult(WebLinkResult.Refused("no"));
+        Assert.Equal(ChatSendStatus.Rejected, (await send).Status);
+    }
+
+    [Fact]
+    public async Task Download_gives_the_part_or_the_reason_of_the_daemon()
+    {
+        await StartAsync("homelab");
+        await using var chat = _server.Links.Connect("homelab", new ChatObserver());
+        await chat.OpenAsync(null, Ct);
+        var part = await chat.ReadFileAsync("/s/report.pdf", 1, Ct);
+        Assert.Equal([2, 3], part.Data!);
+        Assert.Equal(3, part.Length);
+        Assert.Equal("no such file", (await Assert.ThrowsAsync<ChatConnectionException>(() => chat.ReadFileAsync("/etc/passwd", 0, Ct))).Message);
+    }
+
+    private static OutgoingFile File(string name, byte[] content)
+        => new(name, "application/octet-stream", content.Length, _ => Task.FromResult<Stream>(new MemoryStream(content)));
 
     [Fact]
     public async Task Refusals_of_the_daemon_reach_the_page()

@@ -266,7 +266,12 @@ public sealed class SessionRegistry
     /// <summary>
     /// Pushes a user message into an existing session's input queue.
     /// </summary>
-    public async Task SendMessageAsync(string connectionId, string sessionId, string text, ClaimsPrincipal? principal = null)
+    public Task SendMessageAsync(string connectionId, string sessionId, string text, ClaimsPrincipal? principal = null)
+        => SendMessageAsync(connectionId, sessionId, [new TextContent(text)], principal);
+
+    /// <summary>Pushes one user message that can hold files. The caller already checked each file.</summary>
+    internal async Task SendMessageAsync(
+        string connectionId, string sessionId, IReadOnlyList<AIContent> contents, ClaimsPrincipal? principal)
     {
         var callerConnectionId = ParseConnectionId(connectionId);
         var requestedSessionId = ParseSessionId(sessionId);
@@ -301,7 +306,7 @@ public sealed class SessionRegistry
             {
                 SourceKind = new SourceKind("signalr")
             },
-            Contents = [new TextContent(text)],
+            Contents = contents,
             ReceivedAt = _timeProvider.GetUtcNow(),
             DefaultDeliveryTarget = new ChannelDeliveryTargetInfo(
                 ChannelType.Tui.ToWireValue(),

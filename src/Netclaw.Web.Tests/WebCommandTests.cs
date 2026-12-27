@@ -59,6 +59,8 @@ public sealed class WebCommandTests : IAsyncLifetime
         Assert.Equal(linkName, name);
         Assert.Equal((allowApprovals, allowConfiguration, allowLocalChats), (link.AllowApprovals, link.AllowConfiguration, link.AllowLocalChats));
         Assert.Equal(allowProviders, link.AllowProviders);
+        Assert.True(link.AllowAttachments);
+        Assert.Contains("Files to and from the page: permitted", result.Output);
         Assert.Equal(Url, link.Url);
         Assert.Equal("7", configuration["Session:MaxTurns"]);
 
@@ -69,6 +71,19 @@ public sealed class WebCommandTests : IAsyncLifetime
         Assert.DoesNotContain(token, result.Output);
         var daemon = await _server.ConnectAsync(token);
         Assert.Equal("accepted", daemon.Accepted.Status);
+    }
+
+    [Fact]
+    public async Task Second_join_keeps_attachments_off()
+    {
+        await File.WriteAllTextAsync(_paths.NetclawConfigPath,
+            $$$"""{ "configVersion": 1, "WebChannel": { "Links": { "home": { "Url": "{{{Url}}}", "AllowAttachments": false } } } }""", Ct);
+
+        var result = await JoinAsync($"{_server.CreateCode().Value}\nhomelab\nhome\n\n\n\n");
+
+        Assert.Equal((0, ""), (result.ExitCode, result.Error));
+        Assert.Contains("Files to and from the page: denied", result.Output);
+        Assert.False(Assert.Single(WebChannelConfigValidator.Bind(ReadAsDaemon()).EnabledLinks()).Config.AllowAttachments);
     }
 
     [Theory]

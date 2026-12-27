@@ -5,7 +5,9 @@
 // -----------------------------------------------------------------------
 using System.Collections.Concurrent;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -19,6 +21,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -34,6 +37,8 @@ using Netclaw.Configuration;
 using Netclaw.Daemon.Gateway;
 using Netclaw.Daemon.Services;
 using Netclaw.Daemon.WebLink;
+using Netclaw.Media;
+using Netclaw.Security;
 using Netclaw.Tests.Utilities;
 using Netclaw.Tools;
 using Xunit;
@@ -55,6 +60,7 @@ public sealed class WebLinkClientTests(ITestOutputHelper output) : TestKit(outpu
     private WebLinkClients? _clients;
     private WebLinkClient _client = null!;
     private SessionCatalogService _catalog = null!;
+    private readonly ToolConfig _tools = new();
 
     protected override void ConfigureServices(HostBuilderContext context, IServiceCollection services)
     {
@@ -309,12 +315,158 @@ public sealed class WebLinkClientTests(ITestOutputHelper output) : TestKit(outpu
         Assert.Equal(allow, File.Exists(new NetclawPaths(_directory.Path).AgentsPath));
     }
 
+    [Theory]
+    [InlineData("Compare them.")]
+    [InlineData("")]
+    public async Task Files_reach_the_session_as_one_message(string text)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var daemon = await JoinAsync(allowApprovals: false);
+        Assert.True(_server.Hellos.Last().AllowsAttachments);
+        var sessionId = (await daemon.OpenChat("c1", null).WaitAsync(Wait, ct)).SessionId!;
+        var large = string.Join('\n', Enumerable.Range(0, 60_000).Select(i => $"row {i}"));
+
+        var sent = await daemon.SendFiles("c1", text, [Offer("notes.txt", "hello"), Offer("large.txt", large)]).WaitAsync(Wait, ct);
+
+        Assert.Equal((WebLinkStatuses.Accepted, null), (sent.Status, sent.Reason));
+        var input = await _pipeline.Inputs.Reader.ReadAsync(ct).AsTask().WaitAsync(Wait, ct);
+        Assert.Equal("web-link/home", input.SenderId.Value);
+        var texts = input.Contents.OfType<TextContent>().Select(content => content.Text).ToList();
+        Assert.Equal(text.Length > 0 ? 2 : 1, texts.Count);
+        Assert.Contains("path=\"inbox/notes.txt\"", texts[^1]);
+        Assert.Equal(large, await File.ReadAllTextAsync(Path.Combine(SessionFolder(sessionId), "inbox", "large.txt"), ct));
+    }
+
+    public enum BadFile { TooLarge, FalseSize, TooMany, Broken, Program }
+
+    [Theory]
+    [InlineData(BadFile.TooLarge)]
+    [InlineData(BadFile.FalseSize)]
+    [InlineData(BadFile.TooMany)]
+    [InlineData(BadFile.Broken)]
+    [InlineData(BadFile.Program)]
+    public async Task One_refused_file_refuses_the_message_and_leaves_no_file(BadFile kind)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _tools.AudienceProfiles.Personal.ChannelAttachments = new ChannelAttachmentPolicy
+        {
+            AllowedCategories = [AttachmentCategory.Document], MaxFileBytes = 1000, MaxFilesPerMessage = 3
+        };
+        var daemon = await JoinAsync(allowApprovals: false);
+        var sessionId = (await daemon.OpenChat("c1", null).WaitAsync(Wait, ct)).SessionId!;
+        var bad = kind switch
+        {
+            BadFile.TooLarge => Offer("bad.txt", new string('x', 1001)),
+            BadFile.FalseSize => Offer("bad.txt", new string('x', 5000)) with { Size = 10 },
+            // The browser closed, so fewer bytes arrive than the page declared.
+            BadFile.Broken => Offer("bad.txt", "half") with { Size = 8 },
+            BadFile.Program => Offer("bad.txt", "\u007fELF\u0002\u0001\u0001\0\0\0\0\0\0\0\0\0"),
+            _ => Offer("bad.txt", "fine")
+        };
+        List<WebLinkAttachment> files = [Offer("good.txt", "fine"), bad];
+        if (kind == BadFile.TooMany)
+            files.AddRange([Offer("c.txt", "c"), Offer("d.txt", "d")]);
+
+        var sent = await daemon.SendFiles("c1", "look", files).WaitAsync(Wait, ct);
+
+        Assert.Equal(WebLinkStatuses.Refused, sent.Status);
+        Assert.False(string.IsNullOrWhiteSpace(sent.Reason));
+        Assert.False(_pipeline.Inputs.Reader.TryRead(out _));
+        Assert.Empty(FilesOf(sessionId));
+    }
+
+    [Fact]
+    public async Task Refused_admission_deletes_the_files_of_the_message()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var daemon = await JoinAsync(allowApprovals: false);
+        var sessionId = (await daemon.OpenChat("c1", null).WaitAsync(Wait, ct)).SessionId!;
+        _pipeline.HoldAcknowledgement = true;
+        var send = daemon.SendFiles("c1", "look", [Offer("a.txt", "a")]);
+        var held = await _pipeline.Inputs.Reader.ReadAsync(ct).AsTask().WaitAsync(Wait, ct);
+        Assert.Single(FilesOf(sessionId));
+        held.AckTarget.Tell(CommandNack.For(new SessionId(sessionId), "journal is full"));
+        Assert.Contains("journal is full", (await send.WaitAsync(Wait, ct)).Reason);
+        Assert.Empty(FilesOf(sessionId));
+    }
+
+    [Fact]
+    public async Task Page_reads_only_a_file_that_the_agent_attached_in_the_open_chat()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var daemon = await JoinAsync(allowApprovals: false);
+        var sessionId = (await daemon.OpenChat("c1", null).WaitAsync(Wait, ct)).SessionId!;
+        var folder = Directory.CreateDirectory(SessionFolder(sessionId)).FullName;
+        var content = Enumerable.Range(0, WebLinkContract.FileChunkBytes + 5).Select(i => (byte)i).ToArray();
+        var (attached, other) = (Path.Combine(folder, "report.bin"), Path.Combine(folder, "other.bin"));
+        await File.WriteAllBytesAsync(attached, content, ct);
+        await File.WriteAllBytesAsync(other, content, ct);
+        Assert.NotNull((await daemon.ReadFile("c1", attached, 0).WaitAsync(Wait, ct)).Refusal);
+
+        await _pipeline.EmitAsync(new FileOutput
+        {
+            SessionId = new SessionId(sessionId), FilePath = attached, FileName = "report.bin", MimeType = new MimeType("application/octet-stream")
+        });
+        await _server.Outputs.Reader.ReadAsync(ct).AsTask().WaitAsync(Wait, ct);
+
+        var first = await daemon.ReadFile("c1", attached, 0).WaitAsync(Wait, ct);
+        var second = await daemon.ReadFile("c1", attached, first.Data!.Length).WaitAsync(Wait, ct);
+        Assert.Equal(content, first.Data.Concat(second.Data!));
+        Assert.Equal(content.Length, first.Length);
+        Assert.NotNull((await daemon.ReadFile("c1", other, 0).WaitAsync(Wait, ct)).Refusal);
+        Assert.NotNull((await daemon.ReadFile("c1", attached, content.Length + 1).WaitAsync(Wait, ct)).Refusal);
+        await daemon.OpenChat("c2", null).WaitAsync(Wait, ct);
+        Assert.NotNull((await daemon.ReadFile("c2", attached, 0).WaitAsync(Wait, ct)).Refusal);
+
+        File.Delete(attached);
+        Assert.Contains("does not exist", (await daemon.ReadFile("c1", attached, 0).WaitAsync(Wait, ct)).Refusal);
+        await using (var huge = File.Create(attached))
+            huge.SetLength(WebLinkAttachments.MaxReadBytes + 1);
+        Assert.Contains("100", (await daemon.ReadFile("c1", attached, 0).WaitAsync(Wait, ct)).Refusal);
+    }
+
+    [Fact]
+    public async Task Link_without_permission_transfers_no_file_but_text_continues()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var link = Link(allowApprovals: false, allowConfiguration: false, allowLocalChats: false);
+        link.AllowAttachments = false;
+        await StartAsync(_certificate.GetCertHashString(HashAlgorithmName.SHA256), link);
+        await AwaitAssertAsync(() => Assert.Equal(WebLinkState.Online, _client.Status.State), Wait, cancellationToken: ct);
+        var daemon = Daemon();
+        Assert.False(_server.Hellos.Last().AllowsAttachments);
+        await daemon.OpenChat("c1", null).WaitAsync(Wait, ct);
+
+        Assert.Contains("WebChannel.Links.home.AllowAttachments",
+            (await daemon.SendFiles("c1", "look", [Offer("a.txt", "a")]).WaitAsync(Wait, ct)).Reason);
+        Assert.Contains("AllowAttachments", (await daemon.ReadFile("c1", "/any", 0).WaitAsync(Wait, ct)).Refusal);
+        Assert.Equal(WebLinkStatuses.Accepted, (await daemon.SendMessage("c1", "hello").WaitAsync(Wait, ct)).Status);
+    }
+
+    private WebLinkAttachment Offer(string name, string text)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var content = _server.Files[id] = Encoding.UTF8.GetBytes(text);
+        return new WebLinkAttachment(id, name, "text/plain", content.Length);
+    }
+
+    private string SessionFolder(string sessionId)
+        => new TestSessionStorageResolver(new NetclawPaths(_directory.Path)).Resolve(new SessionId(sessionId)).SessionDirectory.Value;
+
+    private string[] FilesOf(string sessionId)
+    {
+        var layout = new TestSessionStorageResolver(new NetclawPaths(_directory.Path)).Resolve(new SessionId(sessionId));
+        return new[] { layout.SessionDirectory.Value, layout.AttachmentStagingDirectory.Value }.Where(Directory.Exists)
+            .SelectMany(folder => Directory.GetFiles(folder, "*", SearchOption.AllDirectories)).Distinct().ToArray();
+    }
+
     [Fact]
     public void Hello_of_an_older_daemon_permits_no_configuration()
     {
         var hello = JsonSerializer.Deserialize<WebLinkHello>(
             """{"contractVersion":1,"daemonVersion":"0.28.5"}""", new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.False(hello!.AllowsConfiguration);
+        Assert.False(hello.AllowsAttachments);
     }
 
     [Fact]
@@ -322,7 +474,7 @@ public sealed class WebLinkClientTests(ITestOutputHelper output) : TestKit(outpu
     {
         object[] values =
         [
-            new WebLinkHello(1, "0.28.5", true), new WebLinkSession("signalr/a", "Title", 5), new WebLinkOpenResult(null, "no"),
+            new WebLinkHello(1, "0.28.5", true, true), new WebLinkSession("signalr/a", "Title", 5), new WebLinkOpenResult(null, "no"),
             WebLinkResult.Unconfirmed("lost")
         ];
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -372,7 +524,8 @@ public sealed class WebLinkClientTests(ITestOutputHelper output) : TestKit(outpu
         builder.Logging.ClearProviders();
         builder.WebHost.UseKestrelHttpsConfiguration();
         builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(_certificate)));
-        builder.Services.AddSignalR();
+        // The same limit as in the web server. A part of a file is larger than the default of 32 KB.
+        builder.Services.AddSignalR(options => options.MaximumReceiveMessageSize = 16 * 1024 * 1024);
         builder.Services.AddSingleton(_server);
         _app = builder.Build();
         _app.Use(async (context, next) =>
@@ -405,7 +558,11 @@ public sealed class WebLinkClientTests(ITestOutputHelper output) : TestKit(outpu
         _clients = new WebLinkClients(
             config, registry, Host.Services.GetRequiredService<SessionClientDirectory>(), _catalog,
             new WebLinkSettings(paths, (_, _) => null, NullLogger<WebLinkSettings>.Instance),
-            new WebLinkPrompts(paths, NullLogger<WebLinkPrompts>.Instance), _time, NullLogger<WebLinkClient>.Instance);
+            new WebLinkPrompts(paths, NullLogger<WebLinkPrompts>.Instance),
+            new WebLinkAttachments(
+                new TestSessionStorageResolver(paths), new MagicByteContentScanner(new ContentPolicy()), _tools, new ModelCapabilities(), Sys,
+                NullLogger<WebLinkAttachments>.Instance),
+            _time, NullLogger<WebLinkClient>.Instance);
         _client = _clients.Links.Single(link => link.Name == "home");
         await _clients.StartAsync(CancellationToken.None);
     }
@@ -445,6 +602,7 @@ public sealed class WebLinkClientTests(ITestOutputHelper output) : TestKit(outpu
         public ConcurrentQueue<WebLinkHello> Hellos { get; } = new();
         public WebLinkResult HelloResult { get; set; } = WebLinkResult.Accepted;
         public string? RefusedToken { get; set; }
+        public ConcurrentDictionary<string, byte[]> Files { get; } = new();
         public int Requests => _requests;
         public void CountRequest() => Interlocked.Increment(ref _requests);
     }
@@ -461,6 +619,16 @@ public sealed class WebLinkClientTests(ITestOutputHelper output) : TestKit(outpu
         }
 
         public Task Output(string chatId, SessionOutputDto output) => server.Outputs.Writer.WriteAsync((chatId, output)).AsTask();
+
+        public async IAsyncEnumerable<byte[]> ReadAttachment(
+            string chatId, string attachmentId, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            foreach (var part in server.Files[attachmentId].Chunk(WebLinkContract.FileChunkBytes))
+            {
+                await Task.Yield();
+                yield return part;
+            }
+        }
     }
 
     private sealed class ScriptedPipeline : ISessionPipeline

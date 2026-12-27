@@ -7,6 +7,7 @@ using System.Security.Claims;
 using Netclaw.Actors.Channels;
 using Netclaw.Actors.Protocol;
 using Netclaw.Configuration;
+using Netclaw.Security;
 
 namespace Netclaw.Daemon.WebLink;
 
@@ -85,4 +86,24 @@ internal static class WebLinkPolicy
                 ? WebLinkPromptAction.Deny
                 : WebLinkPromptAction.ShowOnly;
     // </web-link-prompt>
+
+    // <web-link-file>
+    /// <summary>Returns the reason for a refusal, or null when the link may transfer files.</summary>
+    public static string? RefuseAttachments(NamedWebLink link)
+        => link.Config.AllowAttachments
+            ? null
+            : $"This daemon does not transfer files with this web chat. Set {link.Setting(nameof(WebLinkConfig.AllowAttachments))} to true to permit them.";
+
+    /// <summary>
+    /// The web server names a path, but only a file that the agent attached in this chat passes. The folder check stops
+    /// a file that a link replaced after the agent attached it.
+    /// </summary>
+    /// <returns>The reason for a refusal, or null.</returns>
+    public static string? RefuseFileRead(
+        NamedWebLink link, IReadOnlyCollection<string> sentFiles, string path, string sessionDirectory)
+        => RefuseAttachments(link)
+           ?? (sentFiles.Contains(path, StringComparer.Ordinal) && PathUtility.IsWithinRootWithoutLinks(path, sessionDirectory)
+               ? null
+               : "The agent did not attach this file in this open chat. Ask the agent to attach it again.");
+    // </web-link-file>
 }

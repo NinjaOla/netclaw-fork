@@ -87,7 +87,7 @@ public sealed class ChatSessionStateTests
     [InlineData(ChatSendStatus.Rejected, 0, false)]
     internal void Admission_result_decides_the_user_row(ChatSendStatus status, int userRows, bool failed)
     {
-        var item = _state.AddUserMessage("deploy");
+        var item = _state.AddUserMessage("deploy", []);
         Assert.True(item.Pending);
         _state.CompleteUserMessage(item, new ChatSendResult(status, "reason"));
         Assert.Equal(userRows, _state.Items.Count(row => row.Kind == ChatItemKind.User));

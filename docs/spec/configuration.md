@@ -728,7 +728,8 @@ port for a link. `netclaw web join` adds a link and its token, and
         "AllowApprovals": true,
         "AllowConfiguration": false,
         "AllowProviders": false,
-        "AllowLocalChats": false
+        "AllowLocalChats": false,
+        "AllowAttachments": true
       }
     }
   }
@@ -749,6 +750,7 @@ The key is the name of the link: 1 to 32 lowercase letters, digits, or `-`. The 
 | `AllowConfiguration` | bool | `false` | Permits the page to read and change the settings that the schema marks with `x-web-editable`. Each save restarts the daemon. It also permits the page to change `SOUL.md`, `AGENTS.md`, and `TOOLING.md`. |
 | `AllowProviders` | bool | `false` | Permits the page to add, change, and remove model providers and to set their API keys. It also needs `AllowConfiguration`. The page cannot read a stored key. |
 | `AllowLocalChats` | bool | `false` | Permits the page to list and open all local chats: those of the terminal and of the other links. With `false`, the page has only the chats that started through this link. |
+| `AllowAttachments` | bool | `true` | Permits the page to send files to its chats, and to download files that the agent attached in an open chat. The limits of `Tools.AudienceProfiles.Personal.ChannelAttachments` apply to files from the page. |
 
 The annotation `x-web-editable` in `netclaw-config.v1.schema.json` opens a schema node to the page. A node inherits
 the value of its parent, and a new section is closed. The page builds its form from the schema, so a new property of

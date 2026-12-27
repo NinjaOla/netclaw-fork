@@ -36,11 +36,12 @@ internal sealed class WebLinkClients(
     SessionCatalogService catalog,
     WebLinkSettings settings,
     WebLinkPrompts prompts,
+    WebLinkAttachments attachments,
     TimeProvider timeProvider,
     ILogger<WebLinkClient> logger) : BackgroundService
 {
     public IReadOnlyList<WebLinkClient> Links { get; } = config.EnabledLinks()
-        .Select(link => new WebLinkClient(link, registry, directory, catalog, settings, prompts, timeProvider, logger))
+        .Select(link => new WebLinkClient(link, registry, directory, catalog, settings, prompts, attachments, timeProvider, logger))
         .ToList();
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
@@ -58,6 +59,7 @@ internal sealed class WebLinkClient(
     SessionCatalogService catalog,
     WebLinkSettings settings,
     WebLinkPrompts prompts,
+    WebLinkAttachments attachments,
     TimeProvider timeProvider,
     ILogger logger)
 {
@@ -116,8 +118,9 @@ internal sealed class WebLinkClient(
         await using var connection = Build(attempt);
         // The connection closes its chats before it is disposed, so no session keeps a client that is gone.
         await using var chats = new WebLinkChats(
-            registry, directory, catalog, settings, prompts, link,
+            registry, directory, catalog, settings, prompts, attachments, link,
             (chatId, output) => connection.SendAsync(nameof(IWebLinkServer.Output), chatId, output, cancellationToken),
+            (chatId, attachmentId, token) => connection.StreamAsync<byte[]>(nameof(IWebLinkServer.ReadAttachment), chatId, attachmentId, token),
             logger);
         Register(connection, chats);
 
@@ -131,7 +134,7 @@ internal sealed class WebLinkClient(
         await connection.StartAsync(cancellationToken);
         var accepted = await connection.InvokeAsync<WebLinkResult>(
             nameof(IWebLinkServer.Hello),
-            new WebLinkHello(WebLinkContract.Version, BuildInfo.Version, link.Config.AllowConfiguration),
+            new WebLinkHello(WebLinkContract.Version, BuildInfo.Version, link.Config.AllowConfiguration, link.Config.AllowAttachments),
             cancellationToken);
         if (accepted.Status != WebLinkStatuses.Accepted)
         {
@@ -153,6 +156,9 @@ internal sealed class WebLinkClient(
         connection.On<int, IReadOnlyList<WebLinkSession>>(nameof(IWebLinkDaemon.ListSessions), chats.ListSessions);
         connection.On<string, string?, WebLinkOpenResult>(nameof(IWebLinkDaemon.OpenChat), chats.OpenChat);
         connection.On<string, string, WebLinkResult>(nameof(IWebLinkDaemon.SendMessage), chats.SendMessage);
+        connection.On<string, string, IReadOnlyList<WebLinkAttachment>, WebLinkResult>(
+            nameof(IWebLinkDaemon.SendFiles), chats.SendFiles);
+        connection.On<string, string, long, WebLinkFileChunk>(nameof(IWebLinkDaemon.ReadFile), chats.ReadFile);
         connection.On<string, string, string, WebLinkResult>(nameof(IWebLinkDaemon.Respond), chats.Respond);
         connection.On<string>(nameof(IWebLinkDaemon.CloseChat), chats.CloseChat);
         connection.On<WebLinkConfiguration>(nameof(IWebLinkDaemon.GetConfiguration), chats.GetConfiguration);

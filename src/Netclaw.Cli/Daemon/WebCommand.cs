@@ -154,6 +154,9 @@ internal static class WebCommand
         cli.Output.WriteLine($"Configuration from the page: {Describe(allowConfiguration)}");
         cli.Output.WriteLine($"Provider changes from the page: {Describe(allowProviders)}");
         cli.Output.WriteLine($"All local chats in the page: {Describe(allowLocalChats)}");
+        // The join does not ask, because the default is on. It keeps the value of a link that it replaces.
+        var allowAttachments = WebChannelConfigValidator.Bind(ReadEffective(cli.Paths)).Links[linkName].AllowAttachments;
+        cli.Output.WriteLine($"Files to and from the page: {Describe(allowAttachments)}");
         cli.Output.WriteLine($"{ConfigFileHelper.DaemonAppliesChange} Run `netclaw web status` to see the links.");
         WarnAboutEnvironment(cli);
         return 0;
@@ -298,6 +301,7 @@ internal static class WebCommand
             cli.Output.WriteLine($"  settings:    {Describe(link.Config.AllowConfiguration)}");
             cli.Output.WriteLine($"  providers:   {Describe(link.Config is { AllowConfiguration: true, AllowProviders: true })}");
             cli.Output.WriteLine($"  local chats: {Describe(link.Config.AllowLocalChats)}");
+            cli.Output.WriteLine($"  attachments: {Describe(link.Config.AllowAttachments)}");
             cli.Output.WriteLine($"  link:        {connector?.Status ?? "unknown"}");
             if (connector?.Message is { } message)
                 cli.Output.WriteLine($"  reason:      {message}");

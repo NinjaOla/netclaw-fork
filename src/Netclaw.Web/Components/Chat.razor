@@ -94,7 +94,7 @@
                 }
                 @foreach (var item in _state.Items)
                 {
-                    <ChatRow @key="item.Id" Item="item" ShowDetails="_showDetails" />
+                    <ChatRow @key="item.Id" Item="item" ShowDetails="_showDetails" CanDownload="AttachmentsAvailable" />
                 }
                 @foreach (var prompt in _state.Prompts)
                 {
@@ -138,6 +138,14 @@
                 <div class="banner" role="alert">@_voiceError <button @onclick="() => _voiceError = null">Dismiss</button></div>
             }
             <div class="composer" @ref="_composer">
+                @* The script owns the content of this list and of the text box. *@
+                <div class="files" data-files></div>
+                @if (AttachmentsAvailable)
+                {
+                    <button type="button" class="attach" data-action="attach" title="Attach files" aria-label="Attach files">
+                        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.500a1 1 0 0 1-2 0V6H10v9.500a2.500 2.500 0 0 0 5 0V5a4 4 0 0 0-8 0v12.500a5.500 5.500 0 0 0 11 0V6Z" /></svg>
+                    </button>
+                }
                 <textarea rows="1" maxlength="@MaxMessageCharacters" aria-label="Message" placeholder="Message Netclaw"></textarea>
                 @if (VoiceAvailable)
                 {

@@ -60,6 +60,13 @@ A page shows only the chats that started through its link. With `AllowLocalChats
 the link, it shows all local chats, also those of the terminal and of other links. Do
 not turn it on unless the user asks for it.
 
+### Files
+
+`AllowAttachments` of a link is true by default. The user can then send files from the page. They
+are in the `inbox` folder of the session. To give a file to the user, use `attach_file`. The page
+shows a download button while the chat is open. If the user opened the chat again, attach the file
+again. The user can set the value to false on the daemon host to close both directions.
+
 ### Settings of the web server
 
 The web server reads `netclaw-web.json` in its own data folder, `~/.netclaw-web`,
@@ -105,6 +112,8 @@ approval prompt. The user must click the answer.
 | The page shows no settings of a daemon | `AllowConfiguration` of the link is false, or the daemon needs an update. |
 | The page does not show a chat of the terminal or of another page | `AllowLocalChats` of the link is false. |
 | An error names `WebChannel.Links.<name>` | The link has the shape of an earlier build. The user removes `WebChannel` from `netclaw.json` and `secrets.json`, and joins again. |
+| The page has no paper clip | `AllowAttachments` of the link is false, or the daemon needs an update. |
+| The page refuses a message with files | The page shows the reason. The limits are in `Tools.AudienceProfiles.Personal.ChannelAttachments`. |
 | The page locks a setting | An environment variable or `secrets.json` supplies the value. |
 | The page returns 403 | The request did not come from a trusted proxy, or `Host` is not equal to `PublicOrigin`. |
 | The page loads but does not become active | The proxy does not forward WebSocket upgrades. |

@@ -6,6 +6,7 @@
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.AI;
 using Netclaw.Actors.Channels;
 using Netclaw.Actors.Protocol;
 using Netclaw.Configuration;
@@ -24,8 +25,10 @@ internal sealed class WebLinkChats(
     SessionCatalogService catalog,
     WebLinkSettings settings,
     WebLinkPrompts prompts,
+    WebLinkAttachments attachments,
     NamedWebLink link,
     Func<string, SessionOutputDto, Task> sendOutput,
+    Func<string, string, CancellationToken, IAsyncEnumerable<byte[]>> readAttachment,
     ILogger logger) : IWebLinkDaemon, IAsyncDisposable
 {
     private const string UnconfirmedPrefix = "Message admission is unconfirmed";
@@ -98,9 +101,39 @@ internal sealed class WebLinkChats(
         if (!TryGetOpen(chatId, out var chat, out var sessionId))
             return WebLinkResult.Refused("This chat is not open.");
 
+        return await AdmitAsync(chat, sessionId, [new TextContent(text)]);
+    }
+
+    public async Task<WebLinkResult> SendFiles(string chatId, string text, IReadOnlyList<WebLinkAttachment> files)
+    {
+        if (WebLinkPolicy.RefuseAttachments(link) is { } refusal)
+            return WebLinkResult.Refused(refusal);
+        if (!TryGetOpen(chatId, out var chat, out var sessionId))
+            return WebLinkResult.Refused("This chat is not open.");
+
+        var received = await attachments.ReceiveAsync(
+            sessionId, files, (id, cancellationToken) => readAttachment(chatId, id, cancellationToken));
+        if (received.Refusal is { } reason)
+            return WebLinkResult.Refused(reason);
+
+        var result = await AdmitAsync(
+            chat, sessionId, string.IsNullOrWhiteSpace(text) ? received.Contents : [new TextContent(text), .. received.Contents]);
+        // The page sends the files again with the next attempt. An unconfirmed message can be in the session already.
+        if (result.Status == WebLinkStatuses.Refused)
+            attachments.Discard(received);
+        return result;
+    }
+
+    public async Task<WebLinkFileChunk> ReadFile(string chatId, string path, long offset)
+        => TryGetOpen(chatId, out var chat, out var sessionId)
+            ? await attachments.ReadAsync(link, sessionId, chat.SentFiles, path, offset)
+            : new WebLinkFileChunk(null, 0, "This chat is not open.");
+
+    private async Task<WebLinkResult> AdmitAsync(Chat chat, string sessionId, IReadOnlyList<AIContent> contents)
+    {
         try
         {
-            await registry.SendMessageAsync(chat.ConnectionId, sessionId, text, _principal);
+            await registry.SendMessageAsync(chat.ConnectionId, sessionId, contents, _principal);
             return WebLinkResult.Accepted;
         }
         catch (HubException ex)
@@ -171,6 +204,8 @@ internal sealed class WebLinkChats(
 
     private async Task DeliverAsync(Chat chat, SessionOutputDto output)
     {
+        if (output is { Type: SessionOutputTypes.File, FilePath: { } path })
+            chat.RecordFile(path);
         if (output.Type != SessionOutputTypes.ToolInteraction)
         {
             await sendOutput(chat.Id, output);
@@ -213,6 +248,13 @@ internal sealed class WebLinkChats(
         public string ConnectionId { get; } = $"web-{Guid.NewGuid():N}";
 
         public string? SessionId { get; set; }
+
+        private readonly ConcurrentDictionary<string, byte> _sentFiles = new(StringComparer.Ordinal);
+
+        /// <summary>The paths of the files that the agent attached. The page can read only these.</summary>
+        public IReadOnlyCollection<string> SentFiles => [.. _sentFiles.Keys];
+
+        public void RecordFile(string path) => _sentFiles.TryAdd(path, 0);
 
         public Task ReceiveOutput(SessionOutputDto output) => owner.DeliverAsync(this, output);
     }

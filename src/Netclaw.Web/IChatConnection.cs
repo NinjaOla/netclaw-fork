@@ -27,6 +27,9 @@ internal sealed record ChatSendResult(ChatSendStatus Status, string? Reason = nu
 /// <summary>A daemon is offline, refused a request, or did not answer. The page shows the message.</summary>
 internal sealed class ChatConnectionException(string message, Exception? inner = null) : Exception(message, inner);
 
+/// <summary>A file in the browser. The server opens it only when the daemon asks for it, and never writes it to disk.</summary>
+internal sealed record OutgoingFile(string Name, string MimeType, long Size, Func<CancellationToken, Task<Stream>> OpenAsync);
+
 /// <summary>
 /// One attachment of a page to one session on one daemon. A session change disposes the connection and
 /// creates another one, so late output of the old session has no path to the page.
@@ -36,7 +39,11 @@ internal interface IChatConnection : IAsyncDisposable
     /// <summary>Attaches to <paramref name="sessionId"/>, or creates a session when it is null.</summary>
     Task<string> OpenAsync(string? sessionId, CancellationToken cancellationToken);
 
-    Task<ChatSendResult> SendAsync(string text, CancellationToken cancellationToken);
+    /// <summary>Sends one message. The daemon reads the files before this returns.</summary>
+    Task<ChatSendResult> SendAsync(string text, IReadOnlyList<OutgoingFile> files, CancellationToken cancellationToken);
+
+    /// <summary>Reads a part of a file that the agent attached in this chat.</summary>
+    Task<WebLinkFileChunk> ReadFileAsync(string path, long offset, CancellationToken cancellationToken);
 
     Task RespondAsync(string callId, string selectedKey, CancellationToken cancellationToken);
 }

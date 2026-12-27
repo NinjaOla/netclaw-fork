@@ -427,11 +427,12 @@
         {"file": "SubAgents/ChildRunPark.cs", "from": "// <child-resume-gate>", "before": "// </child-resume-gate>"},
         {"file": "Sessions/Handlers/SessionExecutionLifetime.cs", "from": "// <child-drain-wait>", "before": "// </child-drain-wait>"} ] } ] },
   { "id": "web-link", "group": "child-consent",
-    "why": "standalone-web-chat D2 and D4: a web message carries Personal audience, so it opens no shared channel session, and a web chat gets no approval without AllowApprovals. web-daemon-configuration D2 and D3: the page reads and changes only open settings, and only with AllowConfiguration. D7: a stored provider key is never sent, and a new address does not get it. multiple-web-links D3 and D4: a link opens only its own chats without AllowLocalChats, and denies only its own prompts.",
+    "why": "standalone-web-chat D2 and D4: a web message carries Personal audience, so it opens no shared channel session, and a web chat gets no approval without AllowApprovals. web-daemon-configuration D2 and D3: the page reads and changes only open settings, and only with AllowConfiguration. D7: a stored provider key is never sent, and a new address does not get it. multiple-web-links D3 and D4: a link opens only its own chats without AllowLocalChats, and denies only its own prompts. web-chat-attachments D3 and D4: the page reads only a file that the agent attached in the open chat, and only with AllowAttachments.",
     "runs": [
-      {"output": "web-link", "project": "Netclaw.Daemon", "tests": "Netclaw.Actors.MutationTests", "config": "stryker-config.json", "total": 29, "skip": ["Ignored", "CompileError"], "match": "lines", "insideTargets": true, "targets": [
+      {"output": "web-link", "project": "Netclaw.Daemon", "tests": "Netclaw.Actors.MutationTests", "config": "stryker-config.json", "total": 39, "skip": ["Ignored", "CompileError"], "match": "lines", "insideTargets": true, "targets": [
         {"file": "WebLink/WebLinkPolicy.cs", "from": "// <web-link-session>", "before": "// </web-link-session>"},
         {"file": "WebLink/WebLinkPolicy.cs", "from": "// <web-link-prompt>", "before": "// </web-link-prompt>"},
+        {"file": "WebLink/WebLinkPolicy.cs", "from": "// <web-link-file>", "before": "// </web-link-file>"},
         {"file": "WebLink/OpenSettingsSchema.cs", "from": "// <web-link-open-node>", "before": "// </web-link-open-node>"},
         {"file": "WebLink/OpenSettingsSchema.cs", "from": "// <web-link-open-path>", "before": "// </web-link-open-path>"},
         {"file": "WebLink/WebLinkSettings.cs", "from": "// <web-link-read-gate>", "before": "// </web-link-read-gate>"},

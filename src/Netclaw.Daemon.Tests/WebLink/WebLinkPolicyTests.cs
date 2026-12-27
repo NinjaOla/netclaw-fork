@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------
 using Netclaw.Configuration;
 using Netclaw.Daemon.WebLink;
+using Netclaw.Tests.Utilities;
 using Xunit;
 
 namespace Netclaw.Daemon.Tests.WebLink;
@@ -51,6 +52,36 @@ public sealed class WebLinkPolicyTests
     [InlineData(false, null, "ShowOnly")]
     public void Prompt_needs_permission_of_the_daemon(bool allow, string? requester, string expected)
         => Assert.Equal(expected, WebLinkPolicy.DecidePrompt(Link(allowApprovals: allow), requester).ToString());
+
+    [Fact]
+    public void Only_an_attached_file_inside_the_session_is_readable()
+    {
+        using var root = new DisposableTempDir();
+        var session = Directory.CreateDirectory(Path.Combine(root.Path, "session")).FullName;
+        var (attached, other, secret) = (Path.Combine(session, "a.txt"), Path.Combine(session, "b.txt"), Path.Combine(root.Path, "secrets.json"));
+        foreach (var file in new[] { attached, other, secret })
+            File.WriteAllText(file, "x");
+        var link = Link();
+
+        Assert.Null(WebLinkPolicy.RefuseFileRead(link, [attached], attached, session));
+        Assert.Contains("did not attach", WebLinkPolicy.RefuseFileRead(link, [attached], other, session));
+        Assert.NotNull(WebLinkPolicy.RefuseFileRead(link, [], attached, session));
+        Assert.NotNull(WebLinkPolicy.RefuseFileRead(link, [secret], secret, session));
+
+        File.Delete(attached);
+        File.CreateSymbolicLink(attached, secret);
+        Assert.NotNull(WebLinkPolicy.RefuseFileRead(link, [attached], attached, session));
+    }
+
+    [Fact]
+    public void Files_need_the_permission_that_is_on_by_default()
+    {
+        Assert.Null(WebLinkPolicy.RefuseAttachments(Link()));
+        var closed = new NamedWebLink("home", new WebLinkConfig { AllowAttachments = false });
+        Assert.Contains("WebChannel.Links.home.AllowAttachments", WebLinkPolicy.RefuseAttachments(closed));
+        // The setting is the reason also for a file that the agent did not attach.
+        Assert.Contains("AllowAttachments", WebLinkPolicy.RefuseFileRead(closed, [], "/s/a", "/s"));
+    }
 
     [Fact]
     public void Web_identity_is_not_the_local_process()

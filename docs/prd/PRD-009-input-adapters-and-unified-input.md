@@ -95,6 +95,7 @@ child session actor.
 - The page can change open settings of a daemon only with `AllowConfiguration` of the link. The schema of the daemon defines the form
 - The page can change model providers only with `AllowProviders` in addition. It can set an API key and cannot read a stored key
 - A daemon can have several named links. Each link has its own permissions and sender, and it sees only its own chats by default
+- The page can send files, and it can download files that the agent attached. `AllowAttachments` of the link controls both, and it is on by default
 - An audience and a principal for each link are a later step
 - One operator uses the page. User identity from a proxy is a later step
 - Optional voice mode converts speech to text and replies to speech

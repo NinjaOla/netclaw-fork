@@ -24,6 +24,9 @@ public sealed class ChatItem(int id, ChatItemKind kind)
     public string? CallId { get; init; }
     public string? Detail { get; init; }
 
+    /// <summary>The names of the files that the operator sent with this message.</summary>
+    public IReadOnlyList<string> Files { get; init; } = [];
+
     /// <summary>The row can still change: text streams, a tool runs, or admission is open.</summary>
     public bool Pending { get; set; }
     public bool Failed { get; set; }
@@ -75,10 +78,10 @@ internal sealed class ChatSessionState
     /// <summary>
     /// Adds the operator text before admission, because reply output can arrive before the admission result.
     /// </summary>
-    public ChatItem AddUserMessage(string text)
+    public ChatItem AddUserMessage(string text, IReadOnlyList<string> files)
     {
         CloseStreams();
-        var item = Add(new ChatItem(_nextId++, ChatItemKind.User) { Pending = true });
+        var item = Add(new ChatItem(_nextId++, ChatItemKind.User) { Pending = true, Files = files });
         item.Append(text);
         return item;
     }

@@ -1,12 +1,13 @@
 // Composer, scroll position, and voice mode of the Netclaw web chat.
 
-let page, config, transcript, composer, box, voiceStatus;
+let page, config, transcript, composer, box, voiceStatus, fileList;
 let voice = null;
 
 export function attach(composerElement, transcriptElement, dotnet, options) {
     [composer, transcript, page, config] = [composerElement, transcriptElement, dotnet, options];
     box = composer.querySelector('textarea');
     voiceStatus = document.querySelector('[data-voice-status]');
+    fileList = composer.querySelector('[data-files]');
 
     box.addEventListener('input', resize);
     box.addEventListener('keydown', e => {
@@ -18,7 +19,29 @@ export function attach(composerElement, transcriptElement, dotnet, options) {
     composer.addEventListener('click', e => {
         const action = e.target.closest('[data-action]')?.dataset.action;
         if (action === 'send') submit();
+        if (action === 'attach') pickFiles();
         if (action === 'voice') (voice ? stopVoice() : startVoice());
+    });
+    box.addEventListener('paste', e => {
+        if (e.clipboardData.files.length && mayAttach()) {
+            e.preventDefault();
+            addFiles(e.clipboardData.files);
+        }
+    });
+    // Without these handlers, the browser leaves the page and opens the dropped file.
+    window.addEventListener('dragover', e => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        if (!mayAttach()) e.dataTransfer.dropEffect = 'none';
+    });
+    window.addEventListener('drop', e => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        if (mayAttach()) addFiles(e.dataTransfer.files);
+    });
+    transcript.addEventListener('click', e => {
+        const button = e.target.closest('[data-download]');
+        if (button) download(button);
     });
     followOutput();
     box.focus();
@@ -32,23 +55,111 @@ export function attach(composerElement, transcriptElement, dotnet, options) {
 let lastSend = Promise.resolve();
 function submit() {
     const text = box.value;
-    if (!text.trim()) return;
-    // Clear now, so the next message can start. Put the text back if the daemon refuses it.
+    const files = selected;
+    if (!text.trim() && !files.length) return;
+    // Clear now, so the next message can start. Put the input back if the daemon refuses it.
     box.value = '';
+    selected = [];
+    showFiles();
     resize();
     // One send at a time keeps the order, and the first send of a new chat creates the session.
     lastSend = lastSend.then(async () => {
         let accepted = false;
         try {
-            accepted = await page.invokeMethodAsync('SubmitAsync', text);
+            files.forEach(({ id, file }) => sending.set(id, file));
+            accepted = await page.invokeMethodAsync('SubmitAsync', text,
+                files.map(({ id, file }) => ({ id, name: file.name, type: file.type || 'application/octet-stream', size: file.size })));
         } catch (error) {
             console.error('The message was not sent.', error);
+        } finally {
+            files.forEach(({ id }) => sending.delete(id));
         }
         if (!accepted) {
-            box.value = box.value ? `${text}\n${box.value}` : text;
+            box.value = [text, box.value].filter(Boolean).join('\n');
+            selected = [...files, ...selected];
+            showFiles();
             resize();
         }
     });
+}
+
+// ── Files ──
+
+let selected = [];
+const sending = new Map();
+
+// The page shows the button only when the daemon permits files.
+const mayAttach = () => composer.querySelector('[data-action=attach]') !== null;
+
+function pickFiles() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.addEventListener('change', () => { addFiles(input.files); box.focus(); });
+    input.click();
+}
+
+function addFiles(files) {
+    selected = [...selected, ...Array.from(files, file => ({ id: crypto.getRandomValues(new Uint32Array(4)).join('-'), file }))];
+    showFiles();
+}
+
+function showFiles() {
+    fileList.replaceChildren(...selected.map(entry => {
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        const name = document.createElement('span');
+        name.textContent = `${entry.file.name} (${formatSize(entry.file.size)})`;
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = '\u00d7';
+        remove.setAttribute('aria-label', `Remove ${entry.file.name}`);
+        remove.addEventListener('click', () => {
+            selected = selected.filter(other => other !== entry);
+            showFiles();
+            box.focus();
+        });
+        chip.append(name, remove);
+        return chip;
+    }));
+}
+
+const formatSize = size => size < 1024 ? `${size} B`
+    : size < 1048576 ? `${(size / 1024).toFixed(1)} KiB` : `${(size / 1048576).toFixed(1)} MiB`;
+
+// The server reads the file as a stream when the daemon asks for it.
+export function openFile(id) {
+    const file = sending.get(id);
+    if (!file) throw new Error('The page does not have this file.');
+    return file;
+}
+
+async function download(button) {
+    if (button.disabled) return;
+    const label = button.textContent;
+    button.disabled = true;
+    try {
+        const parts = [];
+        let offset = 0, length = null;
+        do {
+            const part = await page.invokeMethodAsync('DownloadAsync', Number(button.dataset.download), offset, length);
+            if (!part) return;
+            parts.push(part.data);
+            offset += part.data.length;
+            length = part.length;
+            button.textContent = length ? `${Math.floor(offset / length * 100)}%` : label;
+        } while (offset < length);
+        // This type makes the browser save the file. It never shows the content with the rights of the page.
+        const url = URL.createObjectURL(new Blob(parts, { type: 'application/octet-stream' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = button.dataset.name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } finally {
+        button.textContent = label;
+        button.disabled = false;
+    }
 }
 
 function resize() {

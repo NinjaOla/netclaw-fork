@@ -3,12 +3,19 @@
 //      Copyright (C) 2026 - 2026 Petabridge, LLC <https://petabridge.com>
 // </copyright>
 // -----------------------------------------------------------------------
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.JSInterop;
 using Netclaw.Actors.Protocol;
 
 namespace Netclaw.Web.Components;
+
+/// <summary>A file that the script holds until the send ends.</summary>
+public sealed record SelectedFile(string Id, string Name, string Type, long Size);
+
+/// <summary>A part of a download. The script asks for the next part until it has <paramref name="Length"/> bytes.</summary>
+public sealed record DownloadPart(byte[] Data, long Length);
 
 /// <summary>The chat page. All its state belongs to one circuit.</summary>
 public sealed partial class Chat : IAsyncDisposable
@@ -58,6 +65,8 @@ public sealed partial class Chat : IAsyncDisposable
     private bool SpeechAvailable => Voice.TextToSpeech.Provider != SpeechProviders.None;
 
     private DaemonSummary? Selected => _daemons.FirstOrDefault(daemon => daemon.Name == _daemon);
+
+    private bool AttachmentsAvailable => Selected?.AllowsAttachments == true;
 
     private bool ShowSettings => _settingsOpen && Selected is not null;
 
@@ -329,9 +338,9 @@ public sealed partial class Chat : IAsyncDisposable
 
     /// <summary>Called by the composer. Returns false when the page must keep the text in the input box.</summary>
     [JSInvokable]
-    public async Task<bool> SubmitAsync(string text)
+    public async Task<bool> SubmitAsync(string text, SelectedFile[] files)
     {
-        if (string.IsNullOrWhiteSpace(text) || text.Length > MaxMessageCharacters)
+        if ((string.IsNullOrWhiteSpace(text) && files.Length == 0) || text.Length > MaxMessageCharacters)
             return false;
 
         var isNew = _sessionId is null;
@@ -342,17 +351,92 @@ public sealed partial class Chat : IAsyncDisposable
         }
 
         var state = _state;
-        var item = state.AddUserMessage(text);
+        var item = state.AddUserMessage(text, files.Select(file => file.Name).ToList());
         _voiceMuted = false;
         _splitter.Clear();
         StateHasChanged();
 
-        var result = await connection.SendAsync(text, _lifetime.Token);
+        var opened = new ConcurrentBag<IJSStreamReference>();
+        ChatSendResult result;
+        try
+        {
+            result = await connection.SendAsync(text, files.Select(file => Outgoing(file, opened)).ToList(), _lifetime.Token);
+        }
+        finally
+        {
+            await ReleaseAsync(opened);
+        }
+
         state.CompleteUserMessage(item, result);
         if (isNew)
             await RefreshSessionsAsync();
         StateHasChanged();
         return result.Status != ChatSendStatus.Rejected;
+    }
+
+    private OutgoingFile Outgoing(SelectedFile file, ConcurrentBag<IJSStreamReference> opened)
+        => new(file.Name, file.Type, file.Size, async cancellationToken =>
+        {
+            // The daemon asks for the file on the thread of its link, and the script runs on the circuit.
+            var stream = Stream.Null;
+            await InvokeAsync(async () =>
+            {
+                try
+                {
+                    var reference = await _module!.InvokeAsync<IJSStreamReference>("openFile", cancellationToken, file.Id);
+                    opened.Add(reference);
+                    stream = await reference.OpenReadStreamAsync(file.Size, cancellationToken);
+                }
+                catch (JSException ex)
+                {
+                    // The daemon sees a failed transfer. The text of a script error stays on this server.
+                    Logger.LogWarning(ex, "The page did not open a file of its message.");
+                    throw new IOException("The page did not open the file.", ex);
+                }
+            });
+            return stream;
+        });
+
+    private async Task ReleaseAsync(IEnumerable<IJSStreamReference> references)
+    {
+        try
+        {
+            foreach (var reference in references)
+                await reference.DisposeAsync();
+        }
+        catch (JSDisconnectedException ex)
+        {
+            Logger.LogDebug(ex, "The page closed before it released its files.");
+        }
+    }
+
+    /// <summary>Called by the script for each part. Returns null after a failure, and the row shows the reason.</summary>
+    [JSInvokable]
+    public async Task<DownloadPart?> DownloadAsync(int itemId, long offset, long? expectedLength)
+    {
+        if (_state.Items.FirstOrDefault(item => item.Id == itemId && item.Kind == ChatItemKind.File) is not { Detail: { } path } item)
+            return null;
+
+        try
+        {
+            if (_connection is not { } connection)
+                throw new ChatConnectionException("The chat is not connected.");
+            var chunk = await connection.ReadFileAsync(path, offset, _lifetime.Token);
+            // An empty part before the end would also make the script ask forever.
+            if ((expectedLength ?? chunk.Length) != chunk.Length || (chunk.Data!.Length == 0 && offset < chunk.Length))
+                throw new ChatConnectionException("The file changed during the download. Try again.");
+            item.Note = null;
+            return new DownloadPart(chunk.Data, chunk.Length);
+        }
+        catch (ChatConnectionException ex)
+        {
+            item.Note = $"Not downloaded: {ex.Message}";
+            return null;
+        }
+        finally
+        {
+            StateHasChanged();
+        }
     }
 
     private async Task AnswerAsync(ApprovalPrompt prompt, string key)
@@ -467,7 +551,7 @@ public sealed partial class Chat : IAsyncDisposable
             return;
         }
 
-        if (!await SubmitAsync(text))
+        if (!await SubmitAsync(text, []))
             VoiceFailed($"The spoken message was not sent: {text}");
     }
 

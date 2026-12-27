@@ -19,7 +19,10 @@ namespace Netclaw.Channels;
 /// </summary>
 public abstract record AttachmentIngestOutcome
 {
-    public sealed record Accepted(string Line, DataContent? Inline) : AttachmentIngestOutcome;
+    /// <param name="Line">The text that tells the agent about the file.</param>
+    /// <param name="Inline">The content for a model that can read it.</param>
+    /// <param name="InboxPath">The file, so a caller can remove it when it does not send the message.</param>
+    public sealed record Accepted(string Line, DataContent? Inline, string InboxPath) : AttachmentIngestOutcome;
 
     public sealed record Rejected(string UserFacingReason) : AttachmentIngestOutcome;
 }
@@ -214,7 +217,7 @@ public static class AttachmentIngressPipeline
             "attachment_accepted name={Name} declaredMime={DeclaredMime} verifiedMime={VerifiedMime} size={Size} category={Category} inlined={Inlined}",
             name, declaredMimeType.Value, verifiedMime.Value, downloadResult.BytesWritten, verifiedCategory, projection.Inlined);
 
-        return new AttachmentIngestOutcome.Accepted(projection.Line, projection.InlineContent);
+        return new AttachmentIngestOutcome.Accepted(projection.Line, projection.InlineContent, inboxPath);
     }
 
     private static AttachmentIngestOutcome.Rejected Reject(string reason) => new(reason);

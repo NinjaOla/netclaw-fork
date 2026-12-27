@@ -145,6 +145,15 @@ internal sealed class FakeDaemon : IAsyncDisposable
             Messages.Writer.TryWrite(text);
             return SendResult.Task;
         });
+        _connection.On<string, string, IReadOnlyList<WebLinkAttachment>, WebLinkResult>(nameof(IWebLinkDaemon.SendFiles), (_, _, files) =>
+        {
+            Files.Writer.TryWrite(files);
+            return SendResult.Task;
+        });
+        _connection.On<string, string, long, WebLinkFileChunk>(nameof(IWebLinkDaemon.ReadFile), (_, path, offset) => Task.FromResult(
+            path == "/s/report.pdf"
+                ? new WebLinkFileChunk(new byte[] { 1, 2, 3 }[(int)offset..], 3, null)
+                : new WebLinkFileChunk(null, 0, "no such file")));
         _connection.On<string, string, string, WebLinkResult>(
             nameof(IWebLinkDaemon.Respond), (_, call, key) => Task.FromResult(WebLinkResult.Refused($"{call}/{key}")));
         _connection.On<string>(nameof(IWebLinkDaemon.CloseChat), chat => Closed.Writer.TryWrite(chat));
@@ -170,17 +179,26 @@ internal sealed class FakeDaemon : IAsyncDisposable
     public Channel<(string Revision, IReadOnlyList<WebLinkSettingChange> Changes)> Saves { get; } =
         Channel.CreateUnbounded<(string, IReadOnlyList<WebLinkSettingChange>)>();
     public Channel<string> Opened { get; } = Channel.CreateUnbounded<string>();
+    public Channel<IReadOnlyList<WebLinkAttachment>> Files { get; } = Channel.CreateUnbounded<IReadOnlyList<WebLinkAttachment>>();
     public Channel<string> Messages { get; } = Channel.CreateUnbounded<string>();
     public Channel<string> Closed { get; } = Channel.CreateUnbounded<string>();
 
     public async Task StartAsync(int version, CancellationToken ct)
     {
         await _connection.StartAsync(ct);
-        Accepted = await _connection.InvokeAsync<WebLinkResult>(nameof(IWebLinkServer.Hello), new WebLinkHello(version, "test", Configuration is not null), ct);
+        Accepted = await _connection.InvokeAsync<WebLinkResult>(nameof(IWebLinkServer.Hello), new WebLinkHello(version, "test", Configuration is not null, true), ct);
     }
 
     public Task OutputAsync(string chatId, SessionOutputDto output, CancellationToken ct)
         => _connection.InvokeAsync(nameof(IWebLinkServer.Output), chatId, output, ct);
+
+    public async Task<byte[]> ReadAttachmentAsync(string chatId, string attachmentId, CancellationToken ct)
+    {
+        var content = new List<byte>();
+        await foreach (var part in _connection.StreamAsync<byte[]>(nameof(IWebLinkServer.ReadAttachment), chatId, attachmentId, ct))
+            content.AddRange(part);
+        return [.. content];
+    }
 
     public ValueTask DisposeAsync() => _connection.DisposeAsync();
 }

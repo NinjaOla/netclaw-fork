@@ -102,6 +102,25 @@ tool that needs consent. If you deny them, the daemon denies such a tool call at
 once in a web chat. To change the answer, set `AllowApprovals` of the link in
 `netclaw.json`, under `WebChannel.Links.<name>`.
 
+## Send and download files
+
+Select the paper clip, drop files on the page, or paste them. Remove a file from the list with its **×**. A message can
+have files without a text.
+
+- By default, a message can have 10 files, and each file can have 25 MiB. The daemon scans each file. To change
+  the limits, set `Tools.AudienceProfiles.Personal.ChannelAttachments` in `netclaw.json` on the daemon.
+- If the daemon refuses one file, it refuses the complete message. The page shows the reason and keeps your input.
+- The agent finds the files in the `inbox` folder of the session. The model sees an image directly only when it
+  accepts images.
+- A file that the agent attaches has a **Download** button, up to 100 MiB. The button works while the chat is open.
+  After you open the chat again, ask the agent to attach the file again.
+
+A file passes through the web server, but the server does not write it to disk.
+
+`AllowAttachments` of a link controls both directions. This permission is on by default, and the join does not ask for
+it. To close it, set `WebChannel.Links.<name>.AllowAttachments` to `false` in `netclaw.json` on the daemon. If the page
+has no paper clip, this value is `false`, or the daemon needs an update.
+
 ## Use several web servers
 
 One daemon can join several web servers, for example one at home and one at work.

@@ -414,8 +414,11 @@ public sealed class SignalRAdmissionTests(ITestOutputHelper output) : TestKit(ou
             new SessionCatalogService(paths, TimeProvider.System, new TestSessionStorageResolver(paths), NullLogger<SessionCatalogService>.Instance),
             new WebLinkSettings(paths, (_, _) => null, NullLogger<WebLinkSettings>.Instance),
             new WebLinkPrompts(paths, NullLogger<WebLinkPrompts>.Instance),
+            // This chat has only text. WebLinkClientTests covers the files.
+            null!,
             new NamedWebLink("home", new WebLinkConfig()),
             (chatId, output) => outputs.Writer.WriteAsync((chatId, output), ct).AsTask(),
+            (_, _, _) => throw new InvalidOperationException("no file expected"),
             NullLogger.Instance);
         var sessionId = (await chats.OpenChat("first", null)).SessionId!;
         var journal = Persistence.Instance.Apply(Sys).JournalFor("test-journal");

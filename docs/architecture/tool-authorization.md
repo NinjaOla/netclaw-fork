@@ -1086,6 +1086,14 @@ opens the prompt files `SOUL.md`, `AGENTS.md`, and `TOOLING.md`. They change wha
 authorization context reads them. The testable rule is in the
 `web-daemon-configuration` capability of the change with the same name.
 
+The page can also send and download files when `AllowAttachments` of its link is `true`, which is the default. This
+gives it no tool authority. [`WebLinkAttachments`](../../src/Netclaw.Daemon/WebLink/WebLinkAttachments.cs) passes each
+file from the page through `AttachmentIngressPipeline` with the Personal policy, as the other channels do.
+`WebLinkPolicy.RefuseFileRead` owns the decision for a download. The list of attached files is connection-local. A
+valid example: the agent attaches `report.pdf`, and the page of that chat reads it. An invalid example: a breached
+server asks for `secrets.json`. The agent did not attach that file, so the daemon refuses the read. The testable rule
+is in the `web-daemon-link` capability of the `web-chat-attachments` change.
+
 Prompt lifetime:
 
 - `ToolInteractionRequest.Lifetime` is `UntilTurnEnd` for a parent prompt and `UntilClosed` for a child prompt.

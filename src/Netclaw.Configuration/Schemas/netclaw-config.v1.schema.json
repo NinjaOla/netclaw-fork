@@ -1015,6 +1015,11 @@
                 "type": "boolean",
                 "default": false,
                 "description": "Permit the web chat to list and open all local chats, also those of the terminal and of other links."
+              },
+              "AllowAttachments": {
+                "type": "boolean",
+                "default": true,
+                "description": "Permit the web chat to send files to its chats, and to read files that the agent attached there. The attachment policy of the Personal audience applies."
               }
             },
             "additionalProperties": false

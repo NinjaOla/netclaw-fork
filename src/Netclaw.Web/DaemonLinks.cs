@@ -4,6 +4,7 @@
 // </copyright>
 // -----------------------------------------------------------------------
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.SignalR;
 using Netclaw.Actors.Protocol;
 using Netclaw.Configuration;
@@ -25,8 +26,9 @@ public enum DaemonState
 /// <param name="Reason">Why the daemon is not usable.</param>
 /// <param name="ConnectionId">Identifies the live connection. A daemon that restarts gets a new one.</param>
 /// <param name="AllowsConfiguration">True when the daemon said that it gives its settings to the page.</param>
+/// <param name="AllowsAttachments">True when the daemon said that it transfers files.</param>
 public sealed record DaemonSummary(
-    string Name, DaemonState State, string? Reason, string? ConnectionId, bool AllowsConfiguration);
+    string Name, DaemonState State, string? Reason, string? ConnectionId, bool AllowsConfiguration, bool AllowsAttachments);
 
 /// <summary>A session row in the page.</summary>
 internal sealed record ChatSessionSummary(string SessionId, string Title, DateTimeOffset LastActivity);
@@ -44,6 +46,9 @@ internal sealed class WebLinkHub(DaemonLinks links) : Hub<IWebLinkDaemon>, IWebL
         links.Deliver(Context, chatId, output);
         return Task.CompletedTask;
     }
+
+    public IAsyncEnumerable<byte[]> ReadAttachment(string chatId, string attachmentId, CancellationToken cancellationToken)
+        => links.ReadAttachment(Context, chatId, attachmentId, cancellationToken);
 
     public override Task OnDisconnectedAsync(Exception? exception)
     {
@@ -76,10 +81,10 @@ internal sealed class DaemonLinks(
         {
             return store.Daemons.Select(daemon =>
                 _online.TryGetValue(daemon.TokenHash, out var link)
-                    ? new DaemonSummary(daemon.Name, DaemonState.Online, null, link.ConnectionId, link.AllowsConfiguration)
+                    ? new DaemonSummary(daemon.Name, DaemonState.Online, null, link.ConnectionId, link.AllowsConfiguration, link.AllowsAttachments)
                 : _refusals.TryGetValue(daemon.TokenHash, out var reason)
-                    ? new DaemonSummary(daemon.Name, DaemonState.Incompatible, reason, null, false)
-                : new DaemonSummary(daemon.Name, DaemonState.Offline, null, null, false)).ToList();
+                    ? new DaemonSummary(daemon.Name, DaemonState.Incompatible, reason, null, false, false)
+                : new DaemonSummary(daemon.Name, DaemonState.Offline, null, null, false, false)).ToList();
         }
     }
 
@@ -205,7 +210,7 @@ internal sealed class DaemonLinks(
             if (daemon is null)
                 return WebLinkResult.Refused("The daemon was removed.");
             _online.TryGetValue(id, out previous);
-            _online[id] = new DaemonLink(context, hub.Clients.Client(context.ConnectionId), hello.AllowsConfiguration);
+            _online[id] = new DaemonLink(context, hub.Clients.Client(context.ConnectionId), hello);
             _refusals.Remove(id);
         }
 
@@ -225,6 +230,13 @@ internal sealed class DaemonLinks(
         if (Current(context)?.Chats.TryGetValue(chatId, out var chat) == true)
             chat.Deliver(output);
     }
+
+    /// <summary>A daemon reaches only the files of its own chats.</summary>
+    public IAsyncEnumerable<byte[]> ReadAttachment(
+        HubCallerContext context, string chatId, string attachmentId, CancellationToken cancellationToken)
+        => Current(context)?.Chats.TryGetValue(chatId, out var chat) == true
+            ? chat.ReadAttachmentAsync(attachmentId, cancellationToken)
+            : throw new HubException("This chat is not open.");
 
     public void Disconnected(HubCallerContext context)
     {
@@ -268,7 +280,7 @@ internal sealed class DaemonLinks(
 }
 
 /// <summary>One live connection of one daemon.</summary>
-internal sealed class DaemonLink(HubCallerContext context, IWebLinkDaemon client, bool allowsConfiguration)
+internal sealed class DaemonLink(HubCallerContext context, IWebLinkDaemon client, WebLinkHello hello)
 {
     private volatile string? _endReason;
 
@@ -276,7 +288,9 @@ internal sealed class DaemonLink(HubCallerContext context, IWebLinkDaemon client
 
     public IWebLinkDaemon Client => client;
 
-    public bool AllowsConfiguration => allowsConfiguration;
+    public bool AllowsConfiguration => hello.AllowsConfiguration;
+
+    public bool AllowsAttachments => hello.AllowsAttachments;
 
     public ConcurrentDictionary<string, LinkedChatConnection> Chats { get; } = new(StringComparer.Ordinal);
 
@@ -305,6 +319,9 @@ internal sealed class LinkedChatConnection(DaemonLink link, IChatConnectionObser
 
     private readonly string _chatId = Guid.NewGuid().ToString("N");
 
+    // Only the files of a send that is open now. The daemon can read each one time.
+    private readonly ConcurrentDictionary<string, OutgoingFile> _offered = new(StringComparer.Ordinal);
+
     public async Task<string> OpenAsync(string? sessionId, CancellationToken cancellationToken)
     {
         // The first output can arrive before the result, so the chat is known before the call.
@@ -328,14 +345,24 @@ internal sealed class LinkedChatConnection(DaemonLink link, IChatConnectionObser
         return result.SessionId ?? throw new ChatConnectionException(result.Refusal ?? "The daemon refused the chat.");
     }
 
-    public async Task<ChatSendResult> SendAsync(string text, CancellationToken cancellationToken)
+    public async Task<ChatSendResult> SendAsync(
+        string text, IReadOnlyList<OutgoingFile> files, CancellationToken cancellationToken)
     {
         // An ended link proves that this text did not leave. A failure after the call starts proves nothing.
         if (link.EndReason is { } ended)
             return new ChatSendResult(ChatSendStatus.Rejected, ended);
+
+        var attachments = files.Select(file =>
+            new WebLinkAttachment(Guid.NewGuid().ToString("N"), file.Name, file.MimeType, file.Size)).ToList();
+        foreach (var (attachment, file) in attachments.Zip(files))
+            _offered[attachment.Id] = file;
         try
         {
-            var result = await link.Client.SendMessage(_chatId, text).WaitAsync(CallTimeout, cancellationToken);
+            // A daemon from before the attachments knows only SendMessage.
+            var result = files.Count == 0
+                ? await link.Client.SendMessage(_chatId, text).WaitAsync(CallTimeout, cancellationToken)
+                : await link.Client.SendFiles(_chatId, text, attachments)
+                    .WaitAsync(CallTimeout + (WebLinkContract.FileTimeout * files.Count), cancellationToken);
             return result.Status switch
             {
                 WebLinkStatuses.Accepted => ChatSendResult.Admitted,
@@ -349,6 +376,40 @@ internal sealed class LinkedChatConnection(DaemonLink link, IChatConnectionObser
             logger.LogWarning(ex, "A chat message has no confirmation.");
             return new ChatSendResult(ChatSendStatus.Unconfirmed, ex.Message);
         }
+        finally
+        {
+            foreach (var attachment in attachments)
+                _offered.TryRemove(attachment.Id, out _);
+        }
+    }
+
+    public async IAsyncEnumerable<byte[]> ReadAttachmentAsync(
+        string attachmentId, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        if (!_offered.TryRemove(attachmentId, out var file))
+            throw new HubException("This file is not a part of an open message.");
+
+        await using var stream = await file.OpenAsync(cancellationToken);
+        var buffer = new byte[WebLinkContract.FileChunkBytes];
+        while (await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken) is > 0 and var count)
+            yield return buffer[..count];
+    }
+
+    public async Task<WebLinkFileChunk> ReadFileAsync(string path, long offset, CancellationToken cancellationToken)
+    {
+        WebLinkFileChunk chunk;
+        try
+        {
+            chunk = await link.Client.ReadFile(_chatId, path, offset).WaitAsync(CallTimeout, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            throw new ChatConnectionException($"The daemon did not send the file. {link.EndReason ?? ex.Message}", ex);
+        }
+
+        return chunk.Data is null
+            ? throw new ChatConnectionException(chunk.Refusal ?? "The daemon refused the file.")
+            : chunk;
     }
 
     public async Task RespondAsync(string callId, string selectedKey, CancellationToken cancellationToken)

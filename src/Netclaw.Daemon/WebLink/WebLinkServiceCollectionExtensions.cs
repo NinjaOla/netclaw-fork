@@ -22,6 +22,7 @@ internal static class WebLinkServiceCollectionExtensions
             sp.GetRequiredService<ConfigCandidateCheck>().Check,
             sp.GetRequiredService<ILogger<WebLinkSettings>>()));
         services.AddSingleton<WebLinkPrompts>();
+        services.AddSingleton<WebLinkAttachments>();
         services.AddSingleton<WebLinkClients>();
         return services.AddHostedService(sp => sp.GetRequiredService<WebLinkClients>());
     }

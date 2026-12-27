@@ -19,6 +19,12 @@ public static class WebLinkContract
 
     /// <summary>A POST of <see cref="WebLinkEnrollRequest"/> exchanges a one-time code for a token.</summary>
     public const string EnrollPath = "/daemon/enroll";
+
+    /// <summary>The largest part of a file in one frame.</summary>
+    public const int FileChunkBytes = 256 * 1024;
+
+    /// <summary>The time for the transfer of one file to the daemon.</summary>
+    public static readonly TimeSpan FileTimeout = TimeSpan.FromMinutes(5);
 }
 
 /// <summary>Operations that the web server can call on a daemon.</summary>
@@ -30,6 +36,18 @@ public interface IWebLinkDaemon
     Task<WebLinkOpenResult> OpenChat(string chatId, string? sessionId);
 
     Task<WebLinkResult> SendMessage(string chatId, string text);
+
+    /// <summary>
+    /// Sends one message with files. The daemon reads each file with <see cref="IWebLinkServer.ReadAttachment"/> before
+    /// it returns. A refusal means that the session got nothing.
+    /// </summary>
+    Task<WebLinkResult> SendFiles(string chatId, string text, IReadOnlyList<WebLinkAttachment> attachments);
+
+    /// <summary>Reads a part of a file that the agent attached in this chat.</summary>
+    /// <param name="chatId">The chat that got the file output.</param>
+    /// <param name="path">The exact path in the file output. The daemon refuses each other path.</param>
+    /// <param name="offset">The first byte of the part.</param>
+    Task<WebLinkFileChunk> ReadFile(string chatId, string path, long offset);
 
     Task<WebLinkResult> Respond(string chatId, string callId, string optionKey);
 
@@ -55,7 +73,19 @@ public interface IWebLinkServer
     Task<WebLinkResult> Hello(WebLinkHello hello);
 
     Task Output(string chatId, SessionOutputDto output);
+
+    /// <summary>Streams one file of a <see cref="IWebLinkDaemon.SendFiles"/> call that is still open.</summary>
+    IAsyncEnumerable<byte[]> ReadAttachment(string chatId, string attachmentId, CancellationToken cancellationToken);
 }
+
+/// <summary>A file that the operator sends. The daemon trusts neither the type nor the size.</summary>
+public sealed record WebLinkAttachment(string Id, string Name, string MimeType, long Size);
+
+/// <summary>Either <paramref name="Refusal"/> or <paramref name="Data"/> is present.</summary>
+/// <param name="Data">The bytes from the offset. Empty at the end of the file.</param>
+/// <param name="Length">The size of the complete file.</param>
+/// <param name="Refusal">The reason for a refused call.</param>
+public sealed record WebLinkFileChunk(byte[]? Data, long Length, string? Refusal);
 
 public sealed record WebLinkEnrollRequest(string? Code, string? Name);
 
@@ -68,7 +98,8 @@ public sealed record WebLinkEnrollResponse(string? Token, string? Refusal);
 /// Selects what the page shows. The daemon checks its own setting on each call. An older daemon does not send
 /// the value, which reads as false.
 /// </param>
-public sealed record WebLinkHello(int ContractVersion, string DaemonVersion, bool AllowsConfiguration);
+/// <param name="AllowsAttachments">The same rule as for <paramref name="AllowsConfiguration"/>.</param>
+public sealed record WebLinkHello(int ContractVersion, string DaemonVersion, bool AllowsConfiguration, bool AllowsAttachments);
 
 /// <summary>Either <paramref name="Refusal"/> is present, or the other values are.</summary>
 /// <param name="Revision">Identifies the content of the file. A save with an older revision is refused.</param>

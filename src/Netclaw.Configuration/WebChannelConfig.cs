@@ -66,6 +66,12 @@ public sealed class WebLinkConfig
     /// Without it, the server has only the chats that started through this link.
     /// </summary>
     public bool AllowLocalChats { get; set; }
+
+    /// <summary>
+    /// Permits the page to send files to its chats, and to read files that the agent attached there. This is the only
+    /// permission that is on by default. The attachment policy of the Personal audience still applies.
+    /// </summary>
+    public bool AllowAttachments { get; set; } = true;
 }
 
 /// <summary>Daemon startup, the config watcher, and the CLI use these rules, so no caller can save a value that startup refuses.</summary>

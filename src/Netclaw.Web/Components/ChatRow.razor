@@ -1,7 +1,8 @@
 @switch (Item.Kind)
 {
     case ChatItemKind.User:
-        <article class="user @(Item.Pending ? "pending" : null)">@Item.Text</article>
+        <article class="user @(Item.Pending ? "pending" : null)">@Item.Text@foreach (var file in Item.Files)
+            {<span class="sent-file">@file</span>}</article>
         @if (Item.Note is not null)
         {
             <p class="error-note" role="alert">@Item.Note</p>
@@ -27,7 +28,16 @@
         </details>
         break;
     case ChatItemKind.File:
-        <p class="notice">File: <strong>@Item.Label</strong> <code>@Item.Detail</code></p>
+        <p class="notice file" title="@Item.Detail">File: <strong>@Item.Label</strong>
+            @if (CanDownload)
+            {
+                <button type="button" data-download="@Item.Id" data-name="@Item.Label">Download</button>
+            }
+        </p>
+        @if (Item.Note is not null)
+        {
+            <p class="error-note" role="alert">@Item.Note</p>
+        }
         break;
     case ChatItemKind.Usage:
         @if (ShowDetails)
@@ -50,6 +60,8 @@
 
     /// <summary>Opens the reasoning and tool rows, and shows the figures of each model call.</summary>
     [Parameter, EditorRequired] public bool ShowDetails { get; set; }
+
+    [Parameter, EditorRequired] public bool CanDownload { get; set; }
 
     private static string Shorten(string text)
         => text.Length <= MaxToolText ? text : $"{text[..MaxToolText]}\n[{text.Length - MaxToolText} more characters]";
