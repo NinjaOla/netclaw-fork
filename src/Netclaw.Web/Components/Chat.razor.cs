@@ -55,6 +55,7 @@ public sealed partial class Chat : IAsyncDisposable
     [Inject] private DaemonLinks Links { get; set; } = null!;
     [Inject] private DaemonEnrollment Enrollment { get; set; } = null!;
     [Inject] private DaemonJoinInfo JoinInfo { get; set; } = null!;
+    [Inject] private WebServerConfig Config { get; set; } = null!;
     [Inject] private VoiceConfig Voice { get; set; } = null!;
     [Inject] private NavigationManager Navigation { get; set; } = null!;
     [Inject] private TimeProvider Time { get; set; } = null!;

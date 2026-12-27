@@ -31,6 +31,9 @@ public sealed class WebServerConfigTests : IDisposable
     }
 
     [Theory]
+    [InlineData("""{"Title":" "}""", "Title")]
+    [InlineData("""{"Title":"two\nlines"}""", "Title")]
+    [InlineData("""{"Title":"A title that is much too long for the sidebar and for the browser tab"}""", "Title")]
     [InlineData("""{"Listen":"http://localhost:5280"}""", "Listen")]
     [InlineData("""{"Listen":"https://127.0.0.1:5280"}""", "Listen")]
     [InlineData("""{"Listen":"http://0.0.0.0:5280"}""", "Access.Mode")]

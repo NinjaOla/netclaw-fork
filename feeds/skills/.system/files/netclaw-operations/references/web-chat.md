@@ -84,6 +84,7 @@ web server.
 
 | Key | Meaning |
 |---|---|
+| `Title` | The name in the browser tab and at the top of the sidebar. Default `Netclaw`. |
 | `Listen` | The page listener, HTTP. Default `http://127.0.0.1:5280`. |
 | `DaemonListen` | The daemon listener, HTTPS, for example `https://10.0.0.5:5443`. Without it, no daemon can join. |
 | `Access.Mode` | `loopback` (default), `proxy`, or `trusted-network`. |

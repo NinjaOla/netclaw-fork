@@ -72,6 +72,7 @@ internal static class WebHosting
         if (certificate is not null)
             services.AddSingleton(certificate);
         services.AddSingleton(new DaemonJoinInfo(JoinUrl(config), certificate?.Fingerprint));
+        services.AddSingleton(config);
         services.AddSingleton(config.Voice);
         services.AddSingleton(new PageAccess(config.Access));
         services.AddSingleton(store);

@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
     <base href="/" />
-    <title>Netclaw</title>
+    <title>@Config.Title</title>
     <link rel="icon" href="/webui/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/webui/app.css" />
 </head>
@@ -20,3 +20,7 @@
     <script src="/webui/blazor.web.js"></script>
 </body>
 </html>
+
+@code {
+    [Inject] private WebServerConfig Config { get; set; } = null!;
+}

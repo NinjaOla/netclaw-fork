@@ -25,6 +25,7 @@ a { color: var(--accent); }
 .layout { display: grid; grid-template-columns: 264px minmax(0, 1fr); height: 100dvh; }
 .sidebar { display: flex; flex-direction: column; gap: .75rem; padding: 1rem .75rem; background: var(--panel); border-right: 1px solid var(--line); min-height: 0; }
 .brand { display: flex; align-items: center; gap: .5rem; font-weight: 650; padding: 0 .25rem; }
+.brand span { min-width: 0; overflow-wrap: anywhere; }
 .instance { display: grid; gap: .25rem; font-size: .8rem; color: var(--muted); }
 .instance select { padding: .4rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text); }
 .daemon-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: .35rem; }

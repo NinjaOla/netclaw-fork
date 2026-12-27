@@ -45,6 +45,9 @@ END
 `10.0.0.5` is the local IP address of the web server host. Open
 `http://127.0.0.1:5280` on that host.
 
+To change the name in the browser tab and in the sidebar, add `"Title": "My agents"` to the
+file, and restart the server.
+
 [The server settings](../spec/configuration.md#web-chat-server) lists each key. The
 server stops at startup and names the key when a value is wrong.
 

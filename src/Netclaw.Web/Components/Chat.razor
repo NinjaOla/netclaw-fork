@@ -1,6 +1,6 @@
 <div class="layout @(_sidebarOpen ? "sidebar-open" : null)">
     <aside class="sidebar" aria-label="Chats">
-        <div class="brand"><img src="/webui/icon.svg" alt="" width="24" height="24" /> Netclaw</div>
+        <div class="brand"><img src="/webui/icon.svg" alt="" width="24" height="24" /><span>@Config.Title</span></div>
         <div class="daemons">
             @if (_daemons.Count > 0)
             {

@@ -17,6 +17,22 @@ The web server SHALL be a separate program that serves the complete page. It SHA
 - **THEN** all scripts and styles load from the web server
 - **AND** the page shows that no daemon is connected
 
+### Requirement: Operator can name the page
+
+The browser tab and the top of the sidebar SHALL show the text of the `Title` setting. The default SHALL be `Netclaw`. The page SHALL show the text as plain text. Startup SHALL fail when the text is empty, has more than 60 characters, or has a control character.
+
+#### Scenario: Own name
+
+- **GIVEN** `Title` is `My agents`
+- **WHEN** the operator opens the page
+- **THEN** the browser tab and the sidebar show `My agents`
+
+#### Scenario: Empty name
+
+- **GIVEN** `Title` is empty
+- **WHEN** the web server starts
+- **THEN** startup fails and the error names `Title`
+
 ### Requirement: Access mode is explicit
 
 The web server SHALL accept page requests only as its access mode permits. The modes SHALL be `loopback`, `proxy`, and `trusted-network`. The default SHALL be `loopback`.

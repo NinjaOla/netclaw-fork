@@ -788,6 +788,7 @@ variable with the prefix `NETCLAW_WEB_` replaces a value, for example
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
+| `Title` | string | `Netclaw` | The name in the browser tab and at the top of the sidebar. 1 to 60 characters. |
 | `Listen` | string | `http://127.0.0.1:5280` | The page listener: HTTP, an IP address, and a port. |
 | `DaemonListen` | string? | `null` | The daemon listener: HTTPS, an IP address, and a port. Without it, no daemon can connect. |
 | `DaemonUrl` | string? | `null` | The address in the join command. Set it when `DaemonListen` is `0.0.0.0`. |

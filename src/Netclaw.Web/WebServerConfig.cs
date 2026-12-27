@@ -17,9 +17,13 @@ internal sealed class WebServerConfig
 {
     public const string FileName = "netclaw-web.json";
     public const string EnvironmentPrefix = "NETCLAW_WEB_";
+    private const int MaxTitleCharacters = 60;
 
     /// <summary>The data folder. Only <c>NETCLAW_WEB_HOME</c> sets it, because the settings file is in it.</summary>
     public string Home { get; set; } = string.Empty;
+
+    /// <summary>The name in the browser tab and at the top of the sidebar.</summary>
+    public string Title { get; set; } = "Netclaw";
 
     /// <summary>The page listener. It uses HTTP: a proxy in front of it can add HTTPS.</summary>
     public string Listen { get; set; } = "http://127.0.0.1:5280";
@@ -67,6 +71,8 @@ internal sealed class WebServerConfig
     public IReadOnlyList<string> Validate()
     {
         var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(Title) || Title.Length > MaxTitleCharacters || Title.Any(char.IsControl))
+            errors.Add($"Title must have 1 to {MaxTitleCharacters} characters on one line.");
         if (!TryParseListener(Listen, Uri.UriSchemeHttp, out var page))
             errors.Add("Listen must be an HTTP address with an IP address and a port, for example 'http://127.0.0.1:5280'.");
         if (DaemonListen is not null)
